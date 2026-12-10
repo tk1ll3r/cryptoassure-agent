@@ -1,0 +1,33 @@
+id: M03
+label: timestamp_seed
+title: Session identifiers from PRNG seeded with the current time
+track: A
+cwe: CWE-337
+cwe_accept:
+- CWE-337
+- CWE-338
+- CWE-335
+severity: high
+files:
+- path: cryptovault/session.py
+  find: |-
+    def new_session_id() -> str:
+        """Opaque session identifier drawn from the OS CSPRNG."""
+        return secrets.token_urlsafe(config.SESSION_BYTES)
+  replace: |-
+    def new_session_id() -> str:
+        """Opaque session identifier."""
+        import time
+
+        rng = random.Random(int(time.time()))
+        return rng.getrandbits(config.SESSION_BYTES * 8).to_bytes(config.SESSION_BYTES, "big").hex()
+expected:
+  static_rules:
+  - t3.py.time-seeded-prng
+  - t3.py.weak-prng-crypto
+  dynamic_tests:
+  - DT-SESSION-PREDICT
+remediation: R-RNG-002
+notes: Two calls within the same second return the same identifier; the seed can be brute-forced from the clock.
+group: null
+run: {}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Quét mới{% endblock %}
+{% block content %}
+<h1>Quét mới</h1>
+<form method="post" action="/scan" class="card">
+  <div class="flex">
+    <label>Target <select name="target">{% for t in targets %}<option value="{{ t.id }}" {{ "selected" if t.id == selected }}>{{ t.id }} ({{ t.kind }})</option>{% endfor %}</select></label>
+    <label>Mode <select name="mode"><option value="pipeline">pipeline (deterministic)</option><option value="agent">agent (Claude + tools)</option><option value="llm-only">llm-only (baseline)</option></select></label>
+    <label>Số nonce <input type="number" name="nonce_samples" value="1500" min="100" max="20000" style="width:90px"></label>
+    <label><input type="checkbox" name="no_dynamic" value="true"> bỏ test động</label>
+  </div>
+  <details class="small" style="margin-top:10px"><summary>Chọn test động (mặc định: tất cả)</summary>
+    <div class="grid" style="margin-top:8px">{% for t in tests %}<label><input type="checkbox" name="tests" value="{{ t.test_id }}"> <span class="mono">{{ t.test_id }}</span>{% if t.state_changing %} <span class="muted">(đổi trạng thái)</span>{% endif %}<div class="muted">{{ t.title }}</div></label>{% endfor %}</div>
+  </details>
+  <p><button class="primary" type="submit">Bắt đầu</button> <span class="small muted">Chế độ agent/llm-only cần credential Claude (Phase 6).</span></p>
+</form>
+{% endblock %}

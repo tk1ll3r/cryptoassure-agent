@@ -1,0 +1,81 @@
+id: cryptovault-secure
+name: CryptoVault (secure reference build)
+description: Lab crypto wrapper service, reference implementation (expected gate PASS)
+kind: service+source
+authorized: true
+owner: NT219 Topic 03 lab
+environment: lab
+tags: [lab, cryptovault, python]
+source:
+  paths: [lab/cryptovault/secure]
+  languages: [python]
+sbom:
+  - {type: requirements, path: lab/cryptovault/secure/requirements.txt}
+service:
+  base_url: http://127.0.0.1:8081
+  lifecycle: {managed: "lab:cv-secure"}
+  log_files: [lab/runtime/logs/cv-secure.app.log]
+  tls: {host: 127.0.0.1, port: 8443, server_name: localhost, ca_file: lab/runtime/tls/ca.pem}
+  crypto_api:
+    aead: AES-256-GCM
+    nonce_len: 12
+    signature_alg: ECDSA-P256-SHA256
+    default_key_id: k-data-01
+    sign_key_id: k-sign-01
+    expired_key_id: k-legacy-01
+    kat_module: cryptovault/crypto_core.py
+    kat_function: aead_encrypt
+    encrypt:
+      method: POST
+      path: /v1/encrypt
+      body: {plaintext_b64: "{plaintext_b64}", aad_b64: "{aad_b64}", key_id: "{key_id}"}
+      response: {nonce: nonce_b64, ciphertext: ciphertext_b64, key_id: key_id}
+    decrypt:
+      method: POST
+      path: /v1/decrypt
+      body: {nonce_b64: "{nonce_b64}", ciphertext_b64: "{ciphertext_b64}", aad_b64: "{aad_b64}", key_id: "{key_id}"}
+      response: {plaintext: plaintext_b64}
+    field_encrypt:
+      method: POST
+      path: /v1/fields/encrypt
+      body: {value_b64: "{value_b64}", context: "{context}"}
+      response: {ciphertext: token_b64}
+    field_decrypt:
+      method: POST
+      path: /v1/fields/decrypt
+      body: {token_b64: "{token_b64}", context: "{context}"}
+      response: {plaintext: value_b64}
+    sign:
+      method: POST
+      path: /v1/sign
+      body: {message_b64: "{message_b64}"}
+      response: {signature: signature_b64, key_id: key_id}
+    verify:
+      method: POST
+      path: /v1/verify
+      body: {message_b64: "{message_b64}", signature_b64: "{signature_b64}"}
+      response: {valid: valid}
+    token_issue:
+      method: POST
+      path: /v1/token/issue
+      body: {sub: "{sub}", scope: "{scope}", ttl: "{ttl}"}
+      response: {token: token}
+    token_verify:
+      method: POST
+      path: /v1/token/verify
+      body: {token: "{token}"}
+      response: {valid: valid, claims: claims}
+    session:
+      method: GET
+      path: /v1/session-id
+      response: {session_id: session_id}
+    key_info:
+      method: GET
+      path: "/v1/keys/{key_id}"
+      response: {public_pem: public_pem, state: state, expires_at: expires_at, version: version}
+    key_rotate:
+      method: POST
+      path: "/v1/keys/{key_id}/rotate"
+      response: {state: state, version: version}
+telemetry:
+  - {type: kms_audit_jsonl, path: lab/runtime/kms/audit.jsonl}

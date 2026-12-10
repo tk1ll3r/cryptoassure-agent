@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "t3agent"
+version = "0.1.0"
+description = "NT219 Topic 03 - evidence-grounded agent for key/nonce assurance, crypto vulnerability classification and ATT&CK-aligned threat hunting"
+requires-python = ">=3.11"
+dependencies = [
+  "typer>=0.12",
+  "rich>=13",
+  "pydantic>=2.6",
+  "pyyaml>=6",
+  "jinja2>=3.1",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "httpx>=0.27",
+  "cryptography>=42",
+  "pyjwt>=2.8",
+  "ecdsa>=0.19",
+  "packaging>=24",
+]
+
+[project.optional-dependencies]
+ml = ["numpy", "scikit-learn"]
+static = ["semgrep", "bandit"]
+llm = ["anthropic"]
+dev = ["pytest"]
+
+[project.scripts]
+t3 = "t3agent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+t3agent = ["web/templates/*.html", "web/static/*", "report/templates/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"

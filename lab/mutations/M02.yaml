@@ -1,0 +1,29 @@
+id: M02
+label: weak_prng
+title: AES-GCM nonce drawn from Mersenne Twister (random.getrandbits)
+track: A
+cwe: CWE-338
+cwe_accept:
+- CWE-338
+severity: high
+group: nonce_source
+files:
+- path: cryptovault/crypto_core.py
+  find: |-
+    def new_nonce(key_id: str) -> bytes:
+        """Random 96-bit nonce from the OS CSPRNG (SP 800-38D RBG-based IV construction)."""
+        return os.urandom(NONCE_LEN)
+  replace: |-
+    def new_nonce(key_id: str) -> bytes:
+        """Random 96-bit nonce."""
+        import random
+
+        return random.getrandbits(96).to_bytes(NONCE_LEN, "big")
+expected:
+  static_rules:
+  - t3.py.weak-prng-crypto
+  dynamic_tests:
+  - DT-NONCE-PREDICT
+remediation: R-RNG-001
+notes: 624 consecutive 32-bit outputs (208 nonces) are enough to clone MT19937 and predict future nonces.
+run: {}

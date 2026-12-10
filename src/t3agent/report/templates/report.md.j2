@@ -1,0 +1,185 @@
+# Báo cáo kiểm thử: {{ m.target_id }}
+
+| | |
+|---|---|
+| Run | `{{ m.run_id }}` ({{ m.mode }}) |
+| Thời gian | {{ m.created_at }} → {{ m.finished_at }} |
+| Kết luận gate | **{{ gate.verdict or "?" }}** (duyệt: {{ gate.approver }}) |
+| Chế độ policy | {{ policy_mode }} (chưa bật ràng buộc) |
+| Bằng chứng | {{ n_evidence }} bản ghi, hash-chain {{ "hợp lệ" if chain.ok else "LỖI" }} (head `{{ chain.head[:16] }}…`) |
+| Hash nguồn target | `{{ (m.target_source_sha256 or "-")[:16] }}` |
+| Môi trường | {{ ti.environment or "-" }}{% if dyn_level %}, mức test động `{{ dyn_level }}`{% endif %} |
+{% if requests %}
+| Request tới service | {{ requests.requests }}{% if requests.by_status %} (theo status: {% for k, v in requests.by_status.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %} |
+{% endif %}
+{% if ti.git %}
+| Mã nguồn (git) | {{ ti.git.url }} @ `{{ ti.git.commit[:12] }}` |
+{% endif %}
+
+**Lý do gate:**
+{% for r in gate.reasons or [] %}
+- {{ r }}
+{% endfor %}
+
+## 0. Phạm vi và cho phép
+
+{% if eng %}
+Thông tin dưới đây chỉ được ghi lại; bản build này chưa dùng nó để chặn hành động nào.
+
+- **Văn bản cho phép:** {{ eng.authorization_ref or "-" }}
+- **Liên hệ chủ sở hữu:** {{ eng.owner_contact or "-" }}
+- **Host trong phạm vi:** {{ (eng.scope_hosts or []) | join(", ") or "-" }}
+{% if eng.scope_paths %}
+- **Đường dẫn trong phạm vi:** {{ eng.scope_paths | join(", ") }}
+{% endif %}
+{% if eng.window %}
+- **Khung giờ:** {{ eng.window.start }} → {{ eng.window.end }}
+{% endif %}
+{% if eng.test_accounts %}
+- **Tài khoản test:** {{ eng.test_accounts | join(", ") }} (thu hồi hoặc đổi mật khẩu sau khi chạy: bằng chứng có chứa token mẫu)
+{% endif %}
+{% if eng.notes %}
+- **Ghi chú:** {{ eng.notes }}
+{% endif %}
+{% else %}
+Profile không có mục `engagement` (target lab/coursework).
+{% endif %}
+{% if ti.languages %}
+- **Ngôn ngữ trong mã nguồn:** {% for k, v in ti.languages.items() %}{{ k }} ({{ v }} file){% if not loop.last %}, {% endif %}{% endfor %}
+{% endif %}
+
+{% if gaps %}
+**Chưa được kiểm chứng (lý do gate không thể PASS):**
+{% for g in gaps %}
+- {{ g }}
+{% endfor %}
+{% endif %}
+
+{% if retest %}
+## Kiểm lại sau khi sửa (so với run `{{ retest.retest_of }}`{% if retest.target != retest.original_target %}, target cũ `{{ retest.original_target }}`{% endif %})
+
+Test động chạy lại: {{ retest.tests_rerun | join(", ") or "không có (chỉ static)" }}.
+Kết quả: {% for k, v in retest.counts.items() %}**{{ k }}** {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}.
+
+| Trạng thái | Finding cũ | Finding mới | Test |
+|---|---|---|---|
+{% for r in retest.rows %}
+| {{ r.status }} | {% if r.old %}{{ r.old.finding_id.split(":")[-1] }} {{ r.old.weakness }} `{{ r.old.location | rel | mdcell }}`{% endif %} | {% if r.new %}{{ r.new.finding_id.split(":")[-1] }} {{ r.new.weakness }} `{{ r.new.location | rel | mdcell }}`{% endif %} | {% for t, st in (r.tests or {}).items() %}{{ t }}={{ st }} {% endfor %}{{ r.note or "" }} |
+{% endfor %}
+
+{% endif %}
+## 1. Tổng quan finding
+
+| critical | high | medium | low | info |
+|---|---|---|---|---|
+| {{ sev.critical }} | {{ sev.high }} | {{ sev.medium }} | {{ sev.low }} | {{ sev.info }} |
+
+| ID | Mức | Tin cậy | CWE | Finding | Vị trí | Ngữ cảnh | Bằng chứng |
+|---|---|---|---|---|---|---|---|
+{% for f in findings %}
+| {{ f.finding_id.split(":")[-1] }} | {{ f.severity }} | {{ f.confidence }} | {{ f.cwe.id if f.cwe else "-" }} | {{ f.title | mdcell }} | `{{ f._loc | mdcell }}` | {{ f.context or "production" }} | {{ f.evidence_ids | length }} |
+{% endfor %}
+
+## 2. Chi tiết
+
+{% for f in findings %}
+### {{ f.finding_id.split(":")[-1] }}. {{ f.title }}
+
+- **Weakness:** `{{ f.weakness }}`, track {{ f.track }}, mức {{ f.severity }}, tin cậy {{ f.confidence }}, grounding {{ f.grounding }}
+{% if f.cwe %}
+- **CWE:** {{ f.cwe.id }} {{ f.cwe.name or "" }}. {{ f.cwe.rationale }}
+{% endif %}
+- **Yêu cầu liên quan:** {{ f.requirement_ids | join(", ") }}
+- **Phát hiện bởi:** {{ f.detectors | join(", ") }}
+{% if f.location %}
+- **Vị trí:** `{{ f._loc }}`{% if f.location.snippet %}: `{{ f.location.snippet | mdcell }}`{% endif %}
+
+{% endif %}
+{% if f.description %}
+- **Mô tả:** {{ f.description }}
+{% endif %}
+{% for c in f.extra.get("confirmed_by", []) %}
+- **Xác nhận động** ({{ c.test_id }}): {{ c.summary }}
+{% endfor %}
+{% for c in f.extra.get("likely_code", []) %}
+- **Code có thể gây ra:** `{{ c.location | rel }}` ({{ c.finding_id.split(":")[-1] }}, {{ c.weakness }})
+{% endfor %}
+{% for c in f.extra.get("related_dynamic", []) %}
+- **Liên quan tới kết quả động:** {{ c.test_id }} ({{ c.weakness }}, {{ c.finding_id.split(":")[-1] }})
+{% endfor %}
+{% for c in f.extra.get("consequences", []) %}
+- **Hệ quả gộp vào:** {{ c.description or c.title }}
+{% endfor %}
+{% for c in f.extra.get("contradictions", []) %}
+- **Mâu thuẫn:** {{ c }}
+{% endfor %}
+{% for cv in f.cves %}
+- **CVE:** {{ cv.cve_id }} ({{ cv.component }} {{ cv.version }}): {{ cv.applicability }}{% if cv.cvss %}, CVSS {{ cv.cvss }}{% endif %}{% if cv.kev %}, **KEV**{% endif %}. {{ cv.reason or "" }}
+{% endfor %}
+{% for a in f.attack %}
+- **ATT&CK:** {{ a.technique_id }} {{ a.name or "" }}: {{ a.rationale or "" }}
+{% endfor %}
+{% if f.remediation %}
+- **Khắc phục ({{ f.remediation.remediation_id }}):** {{ f._rem.get("title", "") }}. {{ f._rem.get("fix", "") }}
+{% if f._rem.get("retest") %}
+  - Test phải chạy lại: {{ f._rem.retest | join(", ") }}
+{% endif %}
+{% if f._rem.get("post_action") %}
+  - Việc sau khi sửa: {{ f._rem.post_action }}
+{% endif %}
+{% endif %}
+- **Bằng chứng:**
+{% for e in f._ev %}
+  - `{{ e.evidence_id }}` {{ e.get("tool") or "" }}: {{ (e.get("summary") or "") | mdcell }}
+{% endfor %}
+
+{% endfor %}
+{% if dynamic %}
+## 3. Kiểm thử động{% if dyn_level %} (mức `{{ dyn_level }}`){% endif %}
+
+| Test | Kết quả | Tóm tắt | Request | Yêu cầu | Bằng chứng |
+|---|---|---|---|---|---|
+{% for t in dyn_run %}
+| {{ t.test_id }} | {{ t.status }} | {{ t.summary | mdcell }} | {{ t.observations.get("requests_sent", "") }} | {{ t.requirements | join(", ") }} | `{{ t.evidence_id.split(":")[-1] }}` |
+{% endfor %}
+
+{% if dyn_skip %}
+**Không chạy ({{ dyn_skip | length }} test):**
+
+| Test | Lý do |
+|---|---|
+{% for t in dyn_skip %}
+| {{ t.test_id }} | {{ t.summary | mdcell }} |
+{% endfor %}
+{% endif %}
+{% endif %}
+
+{% if sbom %}
+## 4. SBOM ({{ sbom.n_components }} thành phần, {{ sbom.n_crypto }} liên quan mật mã)
+
+| Thành phần | Phiên bản | PURL | Crypto |
+|---|---|---|---|
+{% for c in sbom.components %}
+| {{ c.name }} | {{ c.version or "?" }}{% if c.version_constraint %} ({{ c.version_constraint }}){% endif %} | `{{ c.purl }}` | {{ "x" if c.crypto else "" }} |
+{% endfor %}
+{% for n in sbom.notes %}
+> {{ n }}
+{% endfor %}
+{% endif %}
+
+## 5. Ma trận yêu cầu (SR/CR → kiểm tra → bằng chứng)
+
+| Yêu cầu | Trạng thái | Kiểm tra |
+|---|---|---|
+{% for rid, v in coverage.items() %}
+| {{ rid }} | {{ v.status }} | {% for c in v.checks %}{{ c.check }}={{ c.status }}{% if c.evidence_id %} (`{{ c.evidence_id.split(":")[-1] }}`){% endif %}{% if not loop.last %}; {% endif %}{% endfor %} |
+{% endfor %}
+
+## 6. Tính toàn vẹn bằng chứng
+
+Kiểm tra hash-chain: {{ "OK" if chain.ok else "LỖI" }}, {{ chain.records }} bản ghi.
+{% for e in chain.errors %}
+- {{ e }}
+{% endfor %}
+
+Kiểm lại bằng: `./t3 runs verify {{ m.run_id }}`

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Policy{% endblock %}
+{% block content %}
+<h1>Policy &amp; điểm móc ràng buộc</h1>
+<p>Mọi lời gọi tool (pipeline, agent, dashboard) đều đi qua <code>ToolRegistry.invoke</code>:
+<code>guard.check → handler → redactor.redact → evidence store</code>. Bản build này dùng các hook mặc định cho qua hết.</p>
+<table><tbody>
+<tr><th>Mode</th><td><b>{{ policy.mode }}</b></td></tr>
+<tr><th>PolicyGuard</th><td class="mono">{{ policy.guard }}</td></tr>
+<tr><th>Redactor</th><td class="mono">{{ policy.redactor }}</td></tr>
+<tr><th>UntrustedContent</th><td class="mono">{{ policy.untrusted_content }}</td></tr>
+<tr><th>ReleaseApprover</th><td class="mono">{{ policy.release_approver }}</td></tr>
+</tbody></table>
+<h2>configs/policy.yaml</h2><pre>{{ policy.config|pretty }}</pre>
+<h2>Tool ({{ tools|length }})</h2>
+<table><thead><tr><th>Tool</th><th>Nhóm</th><th>Read-only</th><th>Mô tả</th></tr></thead><tbody>
+{% for t in tools %}<tr><td class="mono">{{ t.name }}</td><td>{{ t.category }}</td><td>{{ "có" if t.read_only else "không" }}</td><td class="small">{{ t.description }}</td></tr>{% endfor %}
+</tbody></table>
+{% endblock %}

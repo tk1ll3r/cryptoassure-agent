@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Tổng quan{% endblock %}
+{% block content %}
+<h1>Tổng quan</h1>
+
+<h2>Target</h2>
+<table><thead><tr><th>Target</th><th>Loại</th><th>Môi trường</th><th>Run gần nhất</th><th>Gate</th><th></th></tr></thead><tbody>
+{% for t in targets %}{% set l = last.get(t.id) %}
+<tr><td><a href="/targets/{{ t.id }}"><b>{{ t.id }}</b></a><div class="small muted">{{ t.description }}</div></td><td>{{ t.kind }}</td><td>{{ t.environment }}</td>
+<td class="small">{% if l %}<a href="/runs/{{ l.run_id }}">{{ l.run_id }}</a>{% else %}<span class="muted">chưa chạy</span>{% endif %}</td>
+<td>{% if l and l.gate %}<span class="badge v-{{ l.gate }}">{{ l.gate }}</span>{% endif %}</td>
+<td><a class="btn" href="/scan?target={{ t.id }}">Quét</a></td></tr>
+{% endfor %}
+</tbody></table>
+
+<h2>Lab</h2>
+<div class="flex">{% for s in lab %}<span class="card small"><span class="dot {{ 'on' if s.healthy else 'off' }}"></span><b>{{ s.service }}</b> <span class="muted">{{ s.url }}</span></span>{% endfor %}</div>
+
+<h2>Run gần đây</h2>
+<table><thead><tr><th>Run</th><th>Target</th><th>Mode</th><th>Trạng thái</th><th>Gate</th><th>Finding</th><th>Bằng chứng</th><th>Mức</th></tr></thead><tbody>
+{% for r in runs %}
+<tr><td class="mono small"><a href="/runs/{{ r.run_id }}">{{ r.run_id }}</a></td><td>{{ r.target_id }}</td><td>{{ r.mode }}</td><td>{{ r.status }}</td>
+<td>{% if r.gate %}<span class="badge v-{{ r.gate }}">{{ r.gate }}</span>{% endif %}</td><td>{{ r.n_findings }}</td><td>{{ r.n_evidence }}</td>
+<td class="small">{% if r.summary and r.summary.severity %}{% for k in ["critical","high","medium","low"] %}{% if r.summary.severity.get(k) %}<span class="sev-{{ k }}">{{ k[0]|upper }}{{ r.summary.severity[k] }}</span> {% endif %}{% endfor %}{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">Chưa có run nào.</td></tr>{% endfor %}
+</tbody></table>
+{% endblock %}

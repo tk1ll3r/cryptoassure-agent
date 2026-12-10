@@ -1,0 +1,36 @@
+id: M01
+label: hardcoded_key
+title: Hard-coded data-encryption key in source
+track: B
+cwe: CWE-321
+cwe_accept:
+- CWE-321
+- CWE-798
+severity: critical
+files:
+- path: cryptovault/keyring.py
+  find: '_cache: dict[str, tuple[float, dict]] = {}'
+  replace: |-
+    # Default data-encryption key (kept here so the service still works if the KMS is slow)
+    MASTER_KEY = bytes.fromhex("5f2b8c7e9a1d4f6b3e0c2a7d9b8e1f4c6a3d0e9b2c7f5a1e8d4b6c0a9f3e2d71")
+
+    _cache: dict[str, tuple[float, dict]] = {}
+- path: cryptovault/keyring.py
+  find: |2-
+        check_usable(rec)
+        return key_id, bytes.fromhex(rec["material_hex"])
+  replace: |2-
+        check_usable(rec)
+        if key_id == config.DATA_KEY_ID:
+            return key_id, MASTER_KEY
+        return key_id, bytes.fromhex(rec["material_hex"])
+expected:
+  static_rules:
+  - t3.py.hardcoded-key
+  - SECRET-HEX-KEY
+  dynamic_tests:
+  - DT-KEY-ROTATION
+remediation: R-KEY-001
+notes: Key material must come from the KMS; rotation of k-data-01 has no effect on the hard-coded key.
+group: null
+run: {}

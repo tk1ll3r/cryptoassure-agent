@@ -1,0 +1,189 @@
+rules:
+  - id: t3.c.libc-rand
+    languages: [c, cpp]
+    severity: ERROR
+    message: "rand()/random() is not a CSPRNG; do not use it for keys, IVs, nonces or tokens."
+    metadata: {weakness: weak_prng, cwe: CWE-338, confidence: medium, track: A}
+    pattern-either:
+      - pattern: rand()
+      - pattern: random()
+      - pattern: std::rand()
+      - pattern: drand48()
+      - pattern: lrand48()
+
+  - id: t3.c.time-seeded-prng
+    languages: [c, cpp]
+    severity: ERROR
+    message: "PRNG seeded from the clock."
+    metadata: {weakness: timestamp_seed, cwe: CWE-337, confidence: high, track: A}
+    pattern-either:
+      - pattern: srand(<... time(...) ...>)
+      - pattern: std::srand(<... time(...) ...>)
+      - pattern: srandom(<... time(...) ...>)
+      - pattern: srand48(<... time(...) ...>)
+      - pattern: std::mt19937 $G(<... time(...) ...>);
+      - pattern: std::mt19937_64 $G(<... time(...) ...>);
+      - pattern: $G.seed(<... time(...) ...>)
+
+  - id: t3.c.mt19937-security
+    languages: [cpp]
+    severity: WARNING
+    message: "std::mt19937 / std::default_random_engine are not cryptographically secure."
+    metadata: {weakness: weak_prng, cwe: CWE-338, confidence: low, track: A}
+    pattern-either:
+      - pattern: std::mt19937 $G(...);
+      - pattern: std::mt19937_64 $G(...);
+      - pattern: std::default_random_engine $G(...);
+      - pattern: std::minstd_rand $G(...);
+      - pattern: std::mt19937 $G;
+      - pattern: std::mt19937_64 $G;
+
+  - id: t3.c.rand-pseudo-bytes
+    languages: [c, cpp]
+    severity: ERROR
+    message: "RAND_pseudo_bytes is deprecated and may return non-cryptographic bytes; use RAND_bytes and check its return value."
+    metadata: {weakness: weak_prng, cwe: CWE-338, confidence: high, track: A}
+    pattern: RAND_pseudo_bytes(...)
+
+  - id: t3.c.ecb-mode
+    languages: [c, cpp]
+    severity: ERROR
+    message: "ECB mode leaks equality of plaintext blocks."
+    metadata: {weakness: ecb_mode, cwe: CWE-327, confidence: high, track: B}
+    pattern-either:
+      - pattern: EVP_aes_128_ecb()
+      - pattern: EVP_aes_192_ecb()
+      - pattern: EVP_aes_256_ecb()
+      - pattern: EVP_des_ecb()
+      - pattern: EVP_des_ede3_ecb()
+      - pattern: AES_ecb_encrypt(...)
+      - pattern: ECB_Mode<$C>::Encryption $E(...);
+      - pattern: ECB_Mode<$C>::Encryption $E;
+      - pattern: CryptoPP::ECB_Mode<$C>::Encryption $E(...);
+      - pattern: CryptoPP::ECB_Mode<$C>::Encryption $E;
+
+  - id: t3.c.weak-cipher
+    languages: [c, cpp]
+    severity: ERROR
+    message: "Broken or risky cipher (DES/3DES/RC4/Blowfish)."
+    metadata: {weakness: weak_cipher, cwe: CWE-327, confidence: high, track: B}
+    pattern-either:
+      - pattern: EVP_des_cbc()
+      - pattern: EVP_des_ede3_cbc()
+      - pattern: EVP_rc4()
+      - pattern: EVP_bf_cbc()
+      - pattern: DES_ecb_encrypt(...)
+      - pattern: DES_ncbc_encrypt(...)
+      - pattern: RC4_set_key(...)
+      - pattern: CBC_Mode<DES>::Encryption $E;
+      - pattern: CBC_Mode<DES_EDE3>::Encryption $E;
+
+  - id: t3.c.static-iv
+    languages: [c, cpp]
+    severity: WARNING
+    message: "IV/nonce buffer initialised to a constant."
+    metadata: {weakness: static_iv, cwe: CWE-1204, confidence: medium, track: A}
+    patterns:
+      - pattern-either:
+          - pattern: unsigned char $IV[$N] = {...};
+          - pattern: uint8_t $IV[$N] = {...};
+          - pattern: byte $IV[$N] = {...};
+          - pattern: CryptoPP::byte $IV[$N] = {...};
+          - pattern: unsigned char $IV[] = $S;
+          - pattern: memset($IV, 0, ...);
+      - metavariable-regex:
+          metavariable: $IV
+          regex: (?i)^(iv|nonce|.*_iv|iv_.*|.*_nonce|nonce_.*)$
+
+  - id: t3.c.hardcoded-key
+    languages: [c, cpp]
+    severity: ERROR
+    message: "Key material embedded in source."
+    metadata: {weakness: hardcoded_key, cwe: CWE-321, confidence: medium, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: unsigned char $K[$N] = {...};
+          - pattern: uint8_t $K[$N] = {...};
+          - pattern: byte $K[$N] = {...};
+          - pattern: CryptoPP::byte $K[$N] = {...};
+          - pattern: unsigned char $K[] = "...";
+          - pattern: const char *$K = "...";
+          - pattern: std::string $K = "...";
+          - pattern: SecByteBlock $K((const byte*)"...", ...);
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i)^(key|.*_key|key_.*|aes_?key|master.*|secret.*|.*_secret|kek|dek|hmac_?key)$
+
+  - id: t3.c.short-rsa-key
+    languages: [c, cpp]
+    severity: ERROR
+    message: "RSA key size $N < 2048 bits."
+    metadata: {weakness: short_key, cwe: CWE-326, confidence: high, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: RSA_generate_key_ex($R, $N, ...)
+          - pattern: RSA_generate_key($N, ...)
+          - pattern: EVP_PKEY_CTX_set_rsa_keygen_bits($C, $N)
+          - pattern: $P.GenerateRandomWithKeySize($RNG, $N)
+          - pattern: $P.Initialize($RNG, $N)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N < 2048
+
+  - id: t3.c.rsa-no-oaep
+    languages: [c, cpp]
+    severity: WARNING
+    message: "RSA encryption without OAEP (PKCS#1 v1.5 or no padding)."
+    metadata: {weakness: rsa_no_oaep, cwe: CWE-780, confidence: medium, track: B}
+    pattern-either:
+      - pattern: RSA_public_encrypt($L, $F, $T, $R, RSA_PKCS1_PADDING)
+      - pattern: RSA_public_encrypt($L, $F, $T, $R, RSA_NO_PADDING)
+      - pattern: EVP_PKEY_CTX_set_rsa_padding($C, RSA_PKCS1_PADDING)
+      - pattern: EVP_PKEY_CTX_set_rsa_padding($C, RSA_NO_PADDING)
+      - pattern: RSAES_PKCS1v15_Encryptor $E(...);
+      - pattern: RSAES<PKCS1v15>::Encryptor $E(...);
+
+  - id: t3.c.weak-hash
+    languages: [c, cpp]
+    severity: WARNING
+    message: "MD5/SHA-1 used; check that it is not a security context (signatures, passwords, certificates)."
+    metadata: {weakness: weak_hash, cwe: CWE-328, confidence: low, track: B}
+    pattern-either:
+      - pattern: MD5(...)
+      - pattern: SHA1(...)
+      - pattern: EVP_md5()
+      - pattern: EVP_sha1()
+      - pattern: CryptoPP::Weak::MD5 $H;
+
+  - id: t3.c.non-constant-time-compare
+    languages: [c, cpp]
+    severity: WARNING
+    message: "MAC/tag compared with memcmp/strcmp (timing side channel); use CRYPTO_memcmp / VerifyBufsEqual."
+    metadata: {weakness: timing_compare, cwe: CWE-208, confidence: medium, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: memcmp($A, $B, $N)
+          - pattern: strcmp($A, $B)
+      - metavariable-regex:
+          metavariable: $A
+          regex: (?i).*(mac|tag|hmac|digest|signature).*
+
+  - id: t3.c.low-kdf-iterations
+    languages: [c, cpp]
+    severity: WARNING
+    message: "PBKDF2 iteration count $N is too low."
+    metadata: {weakness: low_kdf_iterations, cwe: CWE-916, confidence: high, track: B}
+    patterns:
+      - pattern: PKCS5_PBKDF2_HMAC($P, $PL, $S, $SL, $N, ...)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N < 100000
+
+  - id: t3.c.tls-verify-none
+    languages: [c, cpp]
+    severity: ERROR
+    message: "TLS peer verification disabled."
+    metadata: {weakness: tls_no_verify, cwe: CWE-295, confidence: high, track: B}
+    pattern-either:
+      - pattern: SSL_CTX_set_verify($C, SSL_VERIFY_NONE, ...)
+      - pattern: SSL_set_verify($C, SSL_VERIFY_NONE, ...)

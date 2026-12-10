@@ -1,0 +1,8 @@
+# CryptoVault (lab target) - pinned dependencies (SBOM source)
+fastapi==0.166.0
+starlette==1.10.0
+uvicorn==0.56.0
+pydantic==2.14.4
+cryptography==51.0.1
+PyJWT==2.15.1
+httpx==0.29.0

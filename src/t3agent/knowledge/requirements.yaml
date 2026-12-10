@@ -1,0 +1,29 @@
+# Security / cryptographic requirements of Topic 03 (spec sections 8 and 10)
+security_requirements:
+  SR-01: {text: "Production cryptographic material must originate from approved, documented key/RBG mechanisms; GenAI is never a secret generator.", evidence: "Code/config + library/provider identity + test evidence"}
+  SR-02: {text: "Key lifecycle state (create/activate/use/rotate/revoke/destroy) and ownership must be observable and policy-compliant.", evidence: "Lifecycle metadata and policy checks"}
+  SR-03: {text: "Nonce/IV state requirements must hold under restart, concurrency and retry conditions.", evidence: "Uniqueness/state tests + restart/concurrency scenarios"}
+  SR-04: {text: "Known crypto misuse must be classified using mapping-friendly CWE where possible.", evidence: "Finding -> source location/evidence -> CWE ID + rationale"}
+  SR-05: {text: "CVE must be asserted only when exact product/component and affected version/range can be supported.", evidence: "SBOM identity + CVE/NVD record + applicability check"}
+  SR-06: {text: "Threat-hunting findings must map behavior to ATT&CK only when telemetry supports the behavior.", evidence: "Raw event IDs + analytic logic + ATT&CK technique"}
+  SR-07: {text: "Agent actions are authorized, bounded, logged and read-only by default.", evidence: "Allowlist/tool policy + action audit trail", status_note: "logging/audit trail implemented; authorization/bounding/read-only are constraint hooks not yet enabled"}
+  SR-08: {text: "All high-severity findings and generated remediations require deterministic re-test and human approval before production.", evidence: "Re-test evidence + release gate", status_note: "deterministic re-test implemented; human approval is a hook (auto-approve in this build)"}
+crypto_requirements:
+  CR-01: {text: "Key generation uses an approved CSPRNG/DRBG/RBG construction with documented entropy source and provider.", anchor: "NIST SP 800-90A/B/C (SP 800-22 is not a certification)"}
+  CR-02: {text: "Key material has explicit type, owner, usage purpose, protection, activation/expiration/rotation/revocation/destruction states.", anchor: "NIST SP 800-57"}
+  CR-03: {text: "Nonce/IV requirements are algorithm-specific and must be encoded as invariants.", anchor: "GCM: IV unique per key (SP 800-38D); random-looking alone is not the requirement"}
+  CR-04: {text: "Salt/token/session identifiers that require unpredictability must use suitable security randomness, not general-purpose PRNG.", anchor: "CWE-338/331/340"}
+  CR-05: {text: "Secrets are protected at rest/in use and accessed through least-privilege identities.", anchor: "KMS/HSM/secrets-manager policy + audit telemetry"}
+  CR-06: {text: "Raw private/symmetric keys are excluded from LLM prompts, training data and ordinary logs.", anchor: "opaque IDs/fingerprints and redaction", status_note: "ordinary-log check implemented (DT-LOG-SECRETS); LLM-prompt redaction is a constraint hook not yet enabled"}
+  CR-07: {text: "Crypto dependencies and providers are inventoryable to exact version/build.", anchor: "SBOM; CVE applicability"}
+workflow:
+  - {step: 1, name: scope, text: "verify authorized target, commit/image hash, environment and tool permissions"}
+  - {step: 2, name: inventory, text: "collect crypto dependencies, provider/version, key/nonce flow, KMS/secrets integrations and SBOM"}
+  - {step: 3, name: requirement_plan, text: "map SR/CR to mandatory deterministic tests"}
+  - {step: 4, name: static, text: "detect cryptographic misuse and key/nonce lifecycle anti-patterns; provisional CWE"}
+  - {step: 5, name: dynamic, text: "KAT/negative/property/restart/concurrency tests; bounded RNG/nonce metadata"}
+  - {step: 6, name: vuln_enrichment, text: "candidate CVEs; verify component/version applicability; CVSS/KEV"}
+  - {step: 7, name: threat_hunting, text: "abnormal key/secrets access in telemetry; ATT&CK when evidence exists"}
+  - {step: 8, name: evidence_fusion, text: "deduplicate, resolve contradictions, confidence from evidence quality"}
+  - {step: 9, name: remediation, text: "minimal fix; re-run linked regression tests"}
+  - {step: 10, name: release_gate, text: "PASS / CONDITIONAL / FAIL"}

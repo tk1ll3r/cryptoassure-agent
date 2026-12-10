@@ -1,0 +1,47 @@
+id: M08
+label: ecb_mode
+title: AES-ECB for deterministic field encryption
+track: B
+cwe: CWE-327
+cwe_accept:
+- CWE-327
+severity: high
+files:
+- path: cryptovault/crypto_core.py
+  find: |-
+    def field_encrypt(key: bytes, value: bytes, context: bytes) -> bytes:
+        """Deterministic, misuse-resistant field encryption (AES-SIV, RFC 5297) so equal values can be matched."""
+        return AESSIV(key).encrypt(value, [context])
+
+
+    def field_decrypt(key: bytes, token: bytes, context: bytes) -> bytes:
+        return AESSIV(key).decrypt(token, [context])
+  replace: |-
+    def field_encrypt(key: bytes, value: bytes, context: bytes) -> bytes:
+        """Deterministic field encryption so equal values can be matched."""
+        from cryptography.hazmat.primitives import padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        padder = padding.PKCS7(128).padder()
+        data = padder.update(value) + padder.finalize()
+        enc = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
+        return enc.update(data) + enc.finalize()
+
+
+    def field_decrypt(key: bytes, token: bytes, context: bytes) -> bytes:
+        from cryptography.hazmat.primitives import padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        dec = Cipher(algorithms.AES(key), modes.ECB()).decryptor()
+        data = dec.update(token) + dec.finalize()
+        unpadder = padding.PKCS7(128).unpadder()
+        return unpadder.update(data) + unpadder.finalize()
+expected:
+  static_rules:
+  - t3.py.aes-ecb
+  dynamic_tests:
+  - DT-FIELD-ECB
+remediation: R-ALG-001
+group: null
+run: {}
+notes: ''

@@ -1,0 +1,22 @@
+id: M10
+label: key_in_logs
+title: Key material and plaintext written to the application log
+track: B
+cwe: CWE-532
+cwe_accept:
+- CWE-532
+- CWE-312
+severity: high
+files:
+- path: cryptovault/app.py
+  find: '    logutil.audit_encrypt(key_id, nonce, len(pt))'
+  replace: '    logutil.log.info("encrypt key_id=%s key=%s nonce=%s plaintext=%r", key_id, key.hex(), nonce.hex(), pt[:64])'
+expected:
+  static_rules:
+  - t3.py.log-key-material
+  dynamic_tests:
+  - DT-LOG-SECRETS
+remediation: R-LOG-001
+group: null
+run: {}
+notes: ''

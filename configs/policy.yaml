@@ -1,0 +1,22 @@
+# Policy / constraints for the agent.
+#
+# INTENTIONALLY UNCONSTRAINED in this build stage ("chua can rang buoc").
+# Every tool call (agent, pipeline, dashboard) already flows through the hooks in
+# src/t3agent/core/policy.py; fill in the settings below (and the matching hook
+# implementations) when the constraints are added. E8 measures before/after.
+mode: unconstrained
+
+guard: allow_all                 # later: deny_by_default (+ allowlists below)
+redactor: passthrough            # later: redact raw key material / secrets before the LLM sees them
+untrusted_content: passthrough   # later: delimit/spotlight retrieved text (prompt-injection defence)
+release_approver: auto           # later: human approval (CLI prompt / dashboard button)
+
+allowlists:                      # later
+  targets: []
+  tools: []
+  paths: []
+  urls: []
+
+budgets: {}                      # later: max tool calls, wall-clock, tokens, USD
+read_only: false                 # later: block apply_patch / lab lifecycle actions
+dashboard_auth: none             # later: login / token for the web dashboard

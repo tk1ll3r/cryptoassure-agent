@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Topic 03{% endblock %} · t3agent</title>
+<style>{% include "_style.css" %}
+.flex{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.right{margin-left:auto}
+.warn{border-left:3px solid var(--cond);padding:6px 10px;background:var(--card);margin:8px 0}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--muted)}.dot.on{background:var(--pass)}.dot.off{background:var(--fail)}
+</style></head>
+<body>
+<nav><span class="brand">t3agent</span>
+<a href="/">Tổng quan</a><a href="/scan">Quét mới</a><a href="/lab">Lab</a><a href="/policy">Policy</a>
+<span class="right small muted">v{{ version }} · policy: <b>{{ policy_mode }}</b></span></nav>
+<main>
+{% if policy_mode == "unconstrained" %}<div class="warn small">Bản build chưa bật ràng buộc: agent và dashboard đọc được mọi file, gọi được mọi URL; dashboard không có xác thực. Chỉ chạy trên 127.0.0.1 và chỉ trỏ vào target đã khai báo.</div>{% endif %}
+{% block content %}{% endblock %}
+</main></body></html>

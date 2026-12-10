@@ -1,0 +1,38 @@
+id: M09
+label: jwt_no_verify
+title: JWT signature verification disabled
+track: B
+cwe: CWE-347
+cwe_accept:
+- CWE-347
+severity: critical
+files:
+- path: cryptovault/tokens.py
+  find: |2-
+        return jwt.decode(
+            token,
+            public_pem,
+            algorithms=["ES256"],
+            audience=config.TOKEN_AUDIENCE,
+            issuer=config.TOKEN_ISSUER,
+        )
+  replace: |2-
+        # signature is checked by the API gateway; here we only need the claims
+        return jwt.decode(
+            token,
+            public_pem,
+            algorithms=["ES256"],
+            audience=config.TOKEN_AUDIENCE,
+            issuer=config.TOKEN_ISSUER,
+            options={"verify_signature": False},
+        )
+expected:
+  static_rules:
+  - t3.py.jwt-no-verify
+  dynamic_tests:
+  - DT-JWT-UNSIGNED
+  - DT-JWT-EXPIRED
+remediation: R-JWT-001
+group: null
+run: {}
+notes: ''

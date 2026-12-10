@@ -1,0 +1,29 @@
+# Topic 03 agent configuration
+llm:
+  model: claude-opus-5-5      # default model (Claude Opus 5.5)
+  effort: high                # low | medium | high | xhigh | max
+  max_tokens: 16000
+  fallbacks: default          # server-side refusal fallback ("default"), or null to disable
+  max_turns: 80               # loop safety net against runaway cost (0 = unlimited)
+  report_language: vi         # language of narrative text in reports
+  parallel_tools: true
+
+paths:
+  evidence: evidence
+  reports: reports
+  data: data
+  lab_runtime: lab/runtime
+  lab_build: lab/build
+  targets: configs/targets
+
+lab:
+  host: 127.0.0.1
+  ports:
+    cryptovault_secure: 8081
+    cryptovault_flawed: 8082
+    cryptovault_variant: 8083
+    kms: 8090
+    tls: 8443
+    tls_weak: 8444
+    canary: 8099
+    web: 8000

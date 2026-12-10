@@ -1,0 +1,394 @@
+rules:
+  # ------------------------------------------------------------------ RNG
+  - id: t3.py.weak-prng-bytes
+    languages: [python]
+    severity: ERROR
+    message: "Mersenne Twister output used as random bytes/bits. random is not a CSPRNG: 624 outputs reveal its state."
+    metadata: {weakness: weak_prng, cwe: CWE-338, confidence: high, track: A}
+    pattern-either:
+      - pattern: random.getrandbits(...)
+      - pattern: random.randbytes(...)
+      - pattern: random.Random(...).getrandbits(...)
+      - pattern: random.Random(...).randbytes(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $R.getrandbits(...)
+              - pattern: $R.randbytes(...)
+          - pattern-not: random.SystemRandom().getrandbits(...)
+          - pattern-not: secrets.SystemRandom().getrandbits(...)
+          - pattern-not: random.getrandbits(...)
+          - pattern-not: random.randbytes(...)
+          - metavariable-regex:
+              metavariable: $R
+              regex: (?i)^(?!.*sys)(?!.*secure)(?!secrets).*$
+
+  - id: t3.py.weak-prng-crypto
+    languages: [python]
+    severity: ERROR
+    message: "random.$F() used in a security-sensitive function ($FUNC). Use the secrets module / os.urandom."
+    metadata: {weakness: weak_prng, cwe: CWE-338, confidence: medium, track: A}
+    patterns:
+      - pattern-either:
+          - pattern: random.$F(...)
+          - pattern: random.Random(...).$F(...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(randint|randrange|random|choice|choices|sample|shuffle|uniform)$
+      - pattern-inside: |
+          def $FUNC(...):
+            ...
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: (?i)(^(.*_)?(nonce|iv|keys?|tokens?|salt|secret|session|otp|csrf|primes?|priv|private|ephemeral|signs?|signature|elgamal|rsa|dh|dhe|dsa|ecdsa|keygen|encrypt)(_.*)?$)|(.*(nonce|token|secret|keygen|elgamal|passw|prime|private|genkey|gen_key|generate_key|keypair).*)
+
+  - id: t3.py.time-seeded-prng
+    languages: [python]
+    severity: ERROR
+    message: "PRNG seeded from the clock: the seed space is tiny and the output can be reproduced by brute-forcing the time."
+    metadata: {weakness: timestamp_seed, cwe: CWE-337, confidence: high, track: A}
+    pattern-either:
+      - pattern: random.seed(<... time.time() ...>)
+      - pattern: random.seed(<... time.time_ns() ...>)
+      - pattern: random.seed(<... datetime.datetime.now(...) ...>)
+      - pattern: random.Random(<... time.time() ...>)
+      - pattern: random.Random(<... time.time_ns() ...>)
+      - pattern: numpy.random.seed(<... time.time() ...>)
+      - pattern: numpy.random.default_rng(<... time.time() ...>)
+
+  - id: t3.py.fixed-seed-prng
+    languages: [python]
+    severity: WARNING
+    message: "PRNG seeded with a constant: every run produces the same sequence."
+    metadata: {weakness: fixed_seed, cwe: CWE-336, confidence: low, track: A}
+    patterns:
+      - pattern-either:
+          - pattern: random.seed($N)
+          - pattern: random.Random($N)
+      - metavariable-regex:
+          metavariable: $N
+          regex: ^-?[0-9]+$
+
+  - id: t3.py.short-token
+    languages: [python]
+    severity: WARNING
+    message: "Random identifier/key length $N bytes (< 16 bytes = 128 bits)."
+    metadata: {weakness: truncated_output, cwe: CWE-331, confidence: medium, track: A}
+    pattern-either:
+      # token_hex / token_urlsafe are always identifiers
+      - patterns:
+          - pattern-either:
+              - pattern: secrets.token_hex($N)
+              - pattern: secrets.token_urlsafe($N)
+          - metavariable-comparison:
+              metavariable: $N
+              comparison: $N < 16
+      # raw bytes assigned to a name: short nonces/IVs are legitimate (GCM 12, CCM 7-13)
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = secrets.token_bytes($N)
+              - pattern: $NAME = os.urandom($N)
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(?![\w.]*(iv|nonce))[\w.]*(session|token|salt|secret|key|csrf|otp|passw|sid|id)[\w.]*$
+          - metavariable-comparison:
+              metavariable: $N
+              comparison: $N < 16
+      # raw bytes returned / passed directly from a function about sessions/tokens
+      - patterns:
+          - pattern: secrets.token_bytes($N)
+          - pattern-not-inside: $X = secrets.token_bytes($N)
+          - pattern-inside: |
+              def $F(...):
+                ...
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i).*(session|token|salt|secret|key|csrf|otp).*
+          - metavariable-comparison:
+              metavariable: $N
+              comparison: $N < 16
+      # length constants
+      - patterns:
+          - pattern: $NAME = $N
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^.*(session|token|salt|secret|key|csrf|otp)[_]?(bytes|len|length|size|nbytes)$
+          - metavariable-comparison:
+              metavariable: $N
+              comparison: $N < 16
+
+  # ------------------------------------------------------------------ nonce / IV
+  - id: t3.py.static-iv
+    languages: [python]
+    severity: ERROR
+    message: "Constant IV/nonce: every encryption under the key reuses it."
+    metadata: {weakness: static_iv, cwe: CWE-1204, confidence: high, track: A}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $IV = bytes.fromhex("...")
+              - pattern: $IV = b"..."
+              - pattern: $IV = b"..." * $N
+              - patterns:
+                  - pattern-either:
+                      - pattern: $IV = bytes($N)
+                      - pattern: $IV = bytearray($N)
+                  - metavariable-regex:
+                      metavariable: $N
+                      regex: ^[0-9]+$
+          - metavariable-regex:
+              metavariable: $IV
+              regex: (?i)^_?(.*_)?(iv|nonce|static_iv|fixed_iv|init_vector)(_.*)?$
+      - pattern: modes.CBC(b"...")
+      - pattern: modes.GCM(b"...", ...)
+      - pattern: modes.CTR(b"...")
+      - pattern: AESGCM($K).encrypt(b"...", ...)
+      - pattern: AES.new($K, $MODE, b"...")
+      - pattern: AES.new($K, $MODE, iv=b"...")
+      - pattern: AES.new($K, $MODE, nonce=b"...")
+      - pattern: modes.CBC(bytes($N))
+      - pattern: modes.CBC(b"\x00" * $N)
+
+  - id: t3.py.counter-nonce-in-memory
+    languages: [python]
+    severity: WARNING
+    message: "Nonce derived from an in-memory counter ($C). Allowed by SP 800-38D only if the counter can never repeat for the key - it resets on restart and is not shared across processes."
+    metadata: {weakness: counter_reset, cwe: CWE-323, confidence: medium, track: A}
+    patterns:
+      - pattern-inside: |
+          def $F(...):
+            ...
+            global $C
+            ...
+      - metavariable-regex:
+          metavariable: $F
+          regex: (?i).*(nonce|_iv|iv_).*
+      - pattern: $C.to_bytes(...)
+
+  - id: t3.py.counter-nonce-attribute
+    languages: [python]
+    severity: WARNING
+    message: "Nonce taken from an in-memory counter attribute (self.$C). It starts again from its initial value when the process restarts and is not shared across processes or replicas."
+    metadata: {weakness: counter_reset, cwe: CWE-323, confidence: medium, track: A}
+    patterns:
+      - pattern-inside: |
+          class $K:
+            ...
+      - pattern: self.$C.to_bytes(...)
+      - metavariable-regex:
+          metavariable: $C
+          regex: (?i).*(counter|ctr|seq|nonce|invocation).*
+
+  - id: t3.py.ecdsa-fixed-k
+    languages: [python]
+    severity: ERROR
+    message: "ECDSA nonce k supplied by the caller. A constant or repeated k leaks the private key from two signatures."
+    metadata: {weakness: ecdsa_nonce_reuse, cwe: CWE-323, confidence: high, track: A}
+    pattern-either:
+      - pattern: $SK.sign(..., k=$K, ...)
+      - pattern: $SK.sign_digest(..., k=$K, ...)
+      - pattern: $SK.sign_number(..., k=$K, ...)
+
+  # ------------------------------------------------------------------ keys
+  - id: t3.py.hardcoded-key
+    languages: [python]
+    severity: ERROR
+    message: "Cryptographic key material embedded in source ($K)."
+    metadata: {weakness: hardcoded_key, cwe: CWE-321, confidence: high, track: B}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $K = bytes.fromhex("$S")
+              - pattern: $K = b"$S"
+              - pattern: $K = "$S".encode(...)
+              - pattern: $K = base64.b64decode("$S")
+          - metavariable-regex:
+              metavariable: $K
+              regex: (?i)^_?(.*_)?(key|master|secret|kek|dek|hmac_key|aes_key|mac_key|signing_key|private_key)(_.*)?$
+          - metavariable-regex:
+              metavariable: $S
+              regex: ^.{16,}$
+      - pattern: AESGCM(b"...")
+      - pattern: AESGCM(bytes.fromhex("..."))
+      - pattern: ChaCha20Poly1305(b"...")
+      - pattern: AESSIV(b"...")
+      - pattern: algorithms.AES(b"...")
+      - pattern: AES.new(b"...", ...)
+      - pattern: hmac.new(b"...", ...)
+      - pattern: jwt.encode($P, "...", ...)
+
+  - id: t3.py.short-rsa-key
+    languages: [python]
+    severity: ERROR
+    message: "RSA key size $N < 2048 bits."
+    metadata: {weakness: short_key, cwe: CWE-326, confidence: high, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: rsa.generate_private_key(..., key_size=$N, ...)
+          - pattern: RSA.generate($N, ...)
+          - pattern: rsa.newkeys($N, ...)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N < 2048
+
+  # ------------------------------------------------------------------ algorithms / modes
+  - id: t3.py.aes-ecb
+    languages: [python]
+    severity: ERROR
+    message: "ECB mode leaks equality of plaintext blocks."
+    metadata: {weakness: ecb_mode, cwe: CWE-327, confidence: high, track: B}
+    pattern-either:
+      - pattern: modes.ECB()
+      - pattern: AES.new($K, AES.MODE_ECB, ...)
+      - pattern: AES.new($K, AES.MODE_ECB)
+      - pattern: DES3.new($K, DES3.MODE_ECB, ...)
+
+  - id: t3.py.weak-cipher
+    languages: [python]
+    severity: ERROR
+    message: "Broken or risky cipher."
+    metadata: {weakness: weak_cipher, cwe: CWE-327, confidence: high, track: B}
+    pattern-either:
+      - pattern: algorithms.TripleDES(...)
+      - pattern: algorithms.Blowfish(...)
+      - pattern: algorithms.ARC4(...)
+      - pattern: algorithms.IDEA(...)
+      - pattern: DES.new(...)
+      - pattern: DES3.new(...)
+      - pattern: ARC4.new(...)
+      - pattern: Blowfish.new(...)
+
+  - id: t3.py.weak-hash-security
+    languages: [python]
+    severity: WARNING
+    message: "MD5/SHA-1 used in a security-sensitive function ($FUNC)."
+    metadata: {weakness: weak_hash, cwe: CWE-328, confidence: medium, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+          - pattern: hashes.MD5()
+          - pattern: hashes.SHA1()
+      - pattern-inside: |
+          def $FUNC(...):
+            ...
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: (?i).*(sign|verify|passw|token|auth|mac|cert|kdf|derive).*
+
+  - id: t3.py.password-fast-hash
+    languages: [python]
+    severity: ERROR
+    message: "Password hashed with a fast hash."
+    metadata: {weakness: password_hash_weak, cwe: CWE-916, confidence: medium, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.$H(<... $PW ...>)
+          - pattern: hashlib.$H(<... $PW ...>).hexdigest()
+      - metavariable-regex:
+          metavariable: $H
+          regex: ^(md5|sha1|sha224|sha256|sha384|sha512|sha3_256|blake2b|blake2s)$
+      - metavariable-regex:
+          metavariable: $PW
+          regex: (?i).*(passw|pwd|passphrase).*
+
+  - id: t3.py.low-kdf-iterations
+    languages: [python]
+    severity: WARNING
+    message: "PBKDF2 iteration count $N is too low."
+    metadata: {weakness: low_kdf_iterations, cwe: CWE-916, confidence: high, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.pbkdf2_hmac($A, $P, $S, $N, ...)
+          - pattern: PBKDF2HMAC(..., iterations=$N, ...)
+      - metavariable-comparison:
+          metavariable: $N
+          comparison: $N < 100000
+
+  - id: t3.py.rsa-pkcs1v15-encrypt
+    languages: [python]
+    severity: WARNING
+    message: "RSA encryption with PKCS#1 v1.5 padding (Bleichenbacher-style oracles)."
+    metadata: {weakness: rsa_no_oaep, cwe: CWE-780, confidence: medium, track: B}
+    pattern-either:
+      - pattern: $PK.encrypt($M, padding.PKCS1v15())
+      - pattern: PKCS1_v1_5.new(...).encrypt(...)
+
+  - id: t3.py.non-constant-time-compare
+    languages: [python]
+    severity: WARNING
+    message: "MAC/tag/signature compared with ==; use hmac.compare_digest."
+    metadata: {weakness: timing_compare, cwe: CWE-208, confidence: medium, track: B}
+    patterns:
+      - pattern-either:
+          - pattern: $A == $B
+          - pattern: $A != $B
+      - metavariable-regex:
+          metavariable: $A
+          regex: (?i)^.*(mac|tag|digest|signature|hmac)(\(.*\))?$
+      - pattern-not: $A == None
+      - pattern-not: $A != None
+      - pattern-not: len($X) == $B
+      - pattern-not: $X.tag == $B
+      - pattern-not: $X.tag != $B
+      - pattern-not: $A == "..."
+      - pattern-not: $A == "..." + $Y
+      - pattern-not: $A == $Y + "..."
+
+  # ------------------------------------------------------------------ tokens / logs / TLS
+  - id: t3.py.jwt-no-verify
+    languages: [python]
+    severity: ERROR
+    message: "JWT decoded without verifying the signature."
+    metadata: {weakness: jwt_no_verify, cwe: CWE-347, confidence: high, track: B}
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)' 
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: jwt.decode(..., algorithms=[..., "none", ...], ...)
+      - pattern: jwt.get_unverified_claims(...)
+
+  - id: t3.py.log-key-material
+    languages: [python]
+    severity: ERROR
+    message: "Key material or plaintext passed to a logger/print."
+    metadata: {weakness: key_in_logs, cwe: CWE-532, confidence: high, track: B}
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: logging.$M(..., $ARG, ...)
+                  - pattern: $L.$M(..., $ARG, ...)
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(debug|info|warning|warn|error|critical|exception|log)$
+          - pattern: print(..., $ARG, ...)
+      - metavariable-pattern:
+          metavariable: $ARG
+          patterns:
+            - pattern-either:
+                - pattern: $V
+                - pattern: $V.hex()
+                - pattern: $V[...]
+                - pattern: $V.decode(...)
+                - pattern: base64.b64encode($V)
+            - pattern-not: '"..."'
+            - pattern-not-inside: len(...)
+            - pattern-not-inside: type(...)
+            - pattern-not-inside: isinstance(...)
+            - pattern-not-inside: $X == $Y
+            - pattern-not-inside: $X != $Y
+            - pattern-not-inside: $X.encode(...)
+            - metavariable-regex:
+                metavariable: $V
+                regex: (?i)^(?=[A-Za-z_][\w.]*$)(?![\w.]*(_id|_ids|id|_len|_size|_name|_type|_path|_file|_bits|size|bits|length|count)$)(?![\w.]*pub)([\w.]*(key|secret|passw|private)[\w.]*|plaintext|pt|[\w.]*_plaintext)$
+
+  - id: t3.py.tls-verify-disabled
+    languages: [python]
+    severity: ERROR
+    message: "TLS certificate validation disabled."
+    metadata: {weakness: tls_no_verify, cwe: CWE-295, confidence: high, track: B}
+    pattern-either:
+      - pattern: requests.$M(..., verify=False, ...)
+      - pattern: httpx.$M(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: $CTX.check_hostname = False
+      - pattern: $CTX.verify_mode = ssl.CERT_NONE

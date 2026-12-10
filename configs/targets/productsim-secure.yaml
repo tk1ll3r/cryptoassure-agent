@@ -1,0 +1,93 @@
+# productsim (secure) - lab fixture that stands in for a real authorized web product.
+# Written the way a profile for a real product is written: HTTPS with certificate verification,
+# login credentials from environment variables, a JWT oracle (protected request + JWKS),
+# samplers for every security token the product hands out, shell lifecycle, log file.
+#   export PRODUCTSIM_USER=tester PRODUCTSIM_PASS=...        (fixture account, see lab/productsim/app.py)
+#   export PRODUCTSIM_SECURE_EXPIRED="$(bash lab/productsim/run.sh mint-expired secure)"
+id: productsim-secure
+name: productsim (secure build)
+description: Notes web service fixture (login, sessions, JWT, password reset, API keys, encrypted notes) - expected gate PASS
+kind: service+source
+authorized: true
+owner: NT219 Topic 03 lab
+environment: staging
+tags: [fixture, productsim, python, web]
+engagement:
+  authorization_ref: "lab fixture (own code, localhost) - no external authorization needed"
+  owner_contact: "NT219 Topic 03 team"
+  scope_hosts: [localhost, 127.0.0.1]
+  scope_paths: ["/api/*", "/healthz", "/.well-known/jwks.json"]
+  test_accounts: [tester]
+  notes: "staging-like: certificate verification on, state-changing tests need --allow-state-change"
+assurance:
+  required: [SR-01, SR-03, SR-04, CR-04, CR-06]
+source:
+  paths: [lab/productsim]
+  languages: [python]
+  exclude: [".venv", "__pycache__", ".git", "node_modules", "build", "*.egg-info", "flawed_impl.py", "ground_truth.yaml"]
+  context_rules:
+    - {glob: "lab/productsim/mint_expired.py", context: test_code, note: "test helper that mints an expired token"}
+sbom:
+  - {type: requirements, path: lab/productsim/requirements.txt}
+service:
+  base_url: https://localhost:8085
+  verify_tls: true
+  ca_bundle: lab/runtime/tls/ca.pem
+  rate_limit_rps: 100
+  health_path: /healthz
+  lifecycle:
+    start: "bash lab/productsim/run.sh start secure"
+    stop: "bash lab/productsim/run.sh stop secure"
+    restart: "bash lab/productsim/run.sh restart secure"
+  log_files: [lab/runtime/productsim/secure/app.log]
+  tls: {host: 127.0.0.1, port: 8085, server_name: localhost, ca_file: lab/runtime/tls/ca.pem}
+  auth:
+    login:
+      method: POST
+      path: /api/login
+      body: {username: "${PRODUCTSIM_USER}", password: "${PRODUCTSIM_PASS}"}
+      token: {from: json, path: access_token}
+      use_as: {header: Authorization, format: "Bearer {token}"}
+  jwt:
+    jwks_url: /.well-known/jwks.json
+    protected: {method: GET, path: /api/me, auth: false}
+    valid_if_status: [200]
+    expired_token_env: PRODUCTSIM_SECURE_EXPIRED
+  samplers:
+    - id: session
+      material_type: session
+      request: {method: POST, path: /api/login, auth: false, body: {username: "${PRODUCTSIM_USER}", password: "${PRODUCTSIM_PASS}"}}
+      extract: {from: cookie, name: ps_session}
+      fresh_client: true
+      count: 150
+    - id: csrf
+      material_type: csrf
+      request: {method: POST, path: /api/login, auth: false, body: {username: "${PRODUCTSIM_USER}", password: "${PRODUCTSIM_PASS}"}}
+      extract: {from: json, path: csrf_token}
+      fresh_client: true
+      count: 60
+    - id: reset
+      material_type: reset_token
+      request: {method: POST, path: /api/password-reset, auth: false, body: {username: "${PRODUCTSIM_USER}"}}
+      extract: {from: json, path: debug_token}
+      count: 200
+    - id: apikey
+      material_type: api_key
+      request: {method: POST, path: /api/keys}
+      extract: {from: json, path: api_key, strip_prefix: "psk_"}
+      count: 200
+    - id: note-nonce
+      material_type: nonce
+      request: {method: POST, path: /api/notes, body: {text: "{rand}"}}
+      extract: {from: json, path: data, strip_prefix: "enc:v1:", decode: b64url, slice: [0, 12]}
+      expected_bytes: 12
+      key_scope: notes key
+      plaintext_param: rand
+      ciphertext: {from: json, path: data, strip_prefix: "enc:v1:", decode: b64url, slice: [12, null]}
+      count: 500
+      restart_check: true
+telemetry:
+  - type: generic_jsonl
+    name: productsim audit trail
+    path: lab/runtime/productsim/secure/audit.jsonl
+    mapping: {ts: time, principal: user, action: event, resource: key_id, result: outcome, source_ip: ip, user_agent: ua, host: host}

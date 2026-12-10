@@ -1,0 +1,23 @@
+id: M07
+label: expired_key_use
+title: Keys past their cryptoperiod are still used
+track: A
+cwe: CWE-324
+cwe_accept:
+- CWE-324
+severity: medium
+files:
+- path: cryptovault/keyring.py
+  find: |2-
+        exp = rec.get("expires_at")
+        if exp is not None and float(exp) < time.time():
+            raise KeyNotUsable(f"key {rec.get('key_id')} expired")
+  replace: '    # expiry is enforced by the nightly rotation job, not on the request path'
+expected:
+  static_rules: []
+  dynamic_tests:
+  - DT-KEY-EXPIRED-USE
+remediation: R-KEY-002
+group: null
+run: {}
+notes: ''

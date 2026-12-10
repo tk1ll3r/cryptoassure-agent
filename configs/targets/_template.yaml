@@ -1,0 +1,122 @@
+# Mẫu target profile cho một product thật đã được cho phép kiểm thử.
+# File bắt đầu bằng "_" nên t3 không nạp nó. Cách dùng:
+#   ./t3 targets init <id> --base-url https://... --openapi /openapi.json --source ~/repos/x --logs ~/exports/ct/*.json.gz
+#   (lệnh trên sinh bản nháp; file này giải thích từng trường)
+#   ./t3 targets check <id>  →  ./t3 scan -t <id> --plan  →  ./t3 scan -t <id> --level passive|active|full
+#
+# Quy tắc chung:
+# - Không ghi credential vào profile. Chuỗi "${TEN_BIEN}" được thay bằng biến môi trường lúc gửi request.
+#   Các trường *_env chứa TÊN biến, không chứa giá trị.
+# - "{rand}", "{i}", "{ts}" là tham số do t3 điền: chuỗi ngẫu nhiên, số thứ tự mẫu, unix time.
+# - Đường dẫn tương đối tính từ thư mục gốc của dự án t3; "~" được mở rộng.
+
+id: shop-staging                      # tên dùng trong lệnh: ./t3 scan -t shop-staging
+name: Shop API (staging)
+description: Dịch vụ đặt hàng, bản staging
+kind: service+source                  # source | service | service+source | telemetry
+authorized: true                      # chỉ ghi nhận; bản build hiện tại chưa chặn theo trường này
+environment: staging                  # lab | staging | production ... (khác "lab": bật kiểm chứng TLS, test đổi trạng thái cần --allow-state-change)
+
+engagement:                           # ghi vào manifest và báo cáo, chưa được dùng để chặn (thêm ràng buộc trong core/policy.py)
+  authorization_ref: "SEC-1234 (email chấp thuận ngày 2026-12-01)"
+  owner_contact: "team-shop@example.com"
+  scope_hosts: [staging.shop.example]
+  scope_paths: ["/api/*", "/.well-known/*"]
+  window: {start: "2026-12-12T01:00:00+07:00", end: "2026-12-12T05:00:00+07:00"}
+  test_accounts: [t3-tester]          # chỉ tên tài khoản; thu hồi / đổi mật khẩu sau khi chạy
+  notes: "rate limit 5 rps; không chạy full trên production"
+
+assurance:
+  required: [SR-01, SR-03, SR-04, CR-01, CR-03, CR-04, CR-06]   # yêu cầu nào chưa được kiểm chứng thì gate không PASS (CONDITIONAL)
+
+source:
+  paths: [~/repos/shop]               # thư mục mã nguồn (chỉ đọc)
+  # git: {url: "https://git.example.com/shop/api.git", ref: v2.3.1}   # hoặc clone nông vào workspace/<id>/src, commit được ghi vào báo cáo
+  languages: [python]                 # ngôn ngữ chưa có rule pack -> gate CONDITIONAL ("static chưa phủ ngôn ngữ X")
+  exclude: [".venv", "__pycache__", ".git", "node_modules", "build", "dist", "vendor", "*.min.js"]
+  context_rules:                      # finding trong các vùng này được coi là code test/demo (không chặn release, vẫn báo)
+    - {glob: "*/tests/*", context: test_code}
+    - {glob: "*_test.go", context: test_code}
+    - {glob: "*.spec.ts", context: test_code}
+    - {glob: "*/examples/*", context: teaching_demo}
+
+sbom:                                 # một hoặc nhiều nguồn; trùng purl được gộp
+  - {type: poetry_lock, path: ~/repos/shop/poetry.lock}
+  # - {type: cyclonedx, path: ~/repos/shop/bom.json}               # SBOM do pipeline build sinh (JSON hoặc XML)
+  # - {type: spdx, path: ~/exports/image.spdx.json}                # ví dụ từ syft/trivy cho image container
+  # - {type: dpkg_status, path: ~/exports/image-rootfs/var/lib/dpkg/status}   # gói OS trong image (có tên source package để đối chiếu backport)
+  # các loại khác: requirements, pip_freeze, pipfile_lock, pom, package_lock, yarn_lock, go_mod, manual
+
+service:
+  base_url: https://staging.shop.example
+  verify_tls: true                    # mặc định bật cho mọi môi trường khác lab
+  # ca_bundle: ~/pki/internal-ca.pem  # PKI nội bộ
+  # client_cert: ~/pki/t3.crt         # mTLS
+  # client_key: ~/pki/t3.key
+  rate_limit_rps: 5                   # bỏ trống = không giới hạn
+  max_concurrency: 4
+  retry_429: 3                        # thử lại khi 429/503, tôn trọng Retry-After (tối đa 30 s)
+  health_path: /healthz               # dùng để kiểm tra trước khi chạy và chờ sau restart
+  timeout_s: 10
+
+  auth:                               # chọn MỘT kiểu: login | oauth2 | token_env | username_env/password_env | headers
+    login:
+      method: POST
+      path: /api/login
+      body: {username: "${SHOP_USER}", password: "${SHOP_PASS}"}   # export SHOP_USER=... SHOP_PASS=... trong terminal của bạn
+      token: {from: json, path: access_token}                     # bỏ "token" nếu product dùng cookie session
+      use_as: {header: Authorization, format: "Bearer {token}"}   # hoặc {cookie: session_name}
+    relogin_on: [401]                 # đăng nhập lại một lần khi gặp các status này
+    # oauth2: {token_url: https://idp.example/oauth/token, client_id_env: SHOP_CLIENT_ID, client_secret_env: SHOP_CLIENT_SECRET, scope: api}
+    # token_env: SHOP_TOKEN           # bearer token có sẵn
+    # headers: {X-Api-Key: "${SHOP_API_KEY}"}
+
+  jwt:                                # oracle cho test JWT khi product không có API verify: gửi token vào request cần xác thực, đọc status
+    jwks_url: /.well-known/jwks.json  # để lấy public key cho test algorithm confusion
+    protected: {method: GET, path: /api/me, auth: false}
+    token_in: {header: Authorization, format: "Bearer {token}"}
+    valid_if_status: [200]
+    expired_token_env: SHOP_EXPIRED_TOKEN   # một token cũ đã hết hạn của tài khoản test (không bắt buộc)
+
+  samplers:                           # mỗi sampler sinh test DT-SAMPLE-<ID>: độ dài, trùng lặp, đoán được (MT19937, LCG, seed theo giờ, counter)
+    - id: session
+      material_type: session          # session | csrf | reset_token | api_key | otp | token | id | nonce | iv | salt | key | other
+      request: {method: POST, path: /api/login, auth: false, body: {username: "${SHOP_USER}", password: "${SHOP_PASS}"}}
+      extract: {from: cookie, name: sid}
+      fresh_client: true              # client mới cho mỗi mẫu (không mang cookie cũ)
+      count: 150
+    - id: reset
+      material_type: reset_token
+      request: {method: POST, path: /api/password-reset, auth: false, body: {email: "${SHOP_USER}"}}
+      extract: {from: json, path: debug_token}   # chỉ có ở staging bật outbox debug; nếu token chỉ đi qua email thì bỏ sampler này
+      count: 100
+    - id: note-nonce                  # nonce nằm trong blob mã hóa trả về
+      material_type: nonce
+      request: {method: POST, path: /api/notes, body: {text: "{rand}"}}
+      extract: {from: json, path: data, strip_prefix: "enc:v1:", decode: b64url, slice: [0, 12]}
+      expected_bytes: 12
+      key_scope: notes key
+      plaintext_param: rand           # để chứng minh dùng lại keystream khi nonce lặp
+      ciphertext: {from: json, path: data, strip_prefix: "enc:v1:", decode: b64url, slice: [12, null]}
+      count: 1000
+      restart_check: true             # thêm test so sánh qua restart (cần --level full --allow-state-change)
+    # extract.from: json | header | cookie | regex | text | jwt_claim | status ; decode: auto | text | hex | b64 | b64url
+
+  lifecycle:                          # chỉ dùng cho test đổi trạng thái (restart); chạy với cwd = thư mục gốc t3
+    restart: "kubectl -n shop rollout restart deploy/api && kubectl -n shop rollout status deploy/api --timeout=180s"
+
+  log_files: []                       # log ứng dụng đọc được trực tiếp
+  log_command: "kubectl -n shop logs deploy/api --since=15m --all-containers"   # hoặc lệnh lấy log
+
+  tls: {host: staging.shop.example, port: 443, server_name: staging.shop.example}
+
+  # crypto_api: ...                   # chỉ khi product có API mã hóa/ký trực tiếp (xem configs/targets/cryptovault-secure.yaml)
+
+telemetry:                            # file, thư mục hoặc glob; .gz đọc trực tiếp. Kiểm tra: ./t3 telemetry inspect <id>
+  - {type: cloudtrail_json, path: ~/exports/cloudtrail/**/*.json.gz, name: CloudTrail staging}
+  - {type: k8s_audit, path: ~/exports/k8s-audit/*.log}
+  - {type: vault_audit, path: ~/exports/vault-audit.log}
+  - {type: auditd_raw, path: ~/exports/node1-audit.log}
+  - type: generic_jsonl
+    path: ~/exports/app-audit.jsonl
+    mapping: {ts: time, principal: user, action: event, resource: key_id, result: outcome, source_ip: ip, user_agent: ua}

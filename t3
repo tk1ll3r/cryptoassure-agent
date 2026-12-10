@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Wrapper for the Topic 03 CLI. The project path contains a space ("UIT /2.1"),
+# so always call the venv interpreter through a quoted absolute path.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export T3_ROOT="$HERE"
+exec "$HERE/.venv/bin/python" -m t3agent "$@"

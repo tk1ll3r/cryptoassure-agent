@@ -1,0 +1,37 @@
+id: M06
+label: ecdsa_fixed_k
+title: ECDSA signatures with a constant per-signature nonce k
+track: A
+cwe: CWE-323
+cwe_accept:
+- CWE-323
+- CWE-344
+- CWE-1204
+severity: critical
+files:
+- path: cryptovault/crypto_core.py
+  find: |-
+    def sign_message(private_pem: bytes, message: bytes) -> bytes:
+        """ECDSA P-256 / SHA-256; the per-signature nonce k is generated inside OpenSSL."""
+        sk = serialization.load_pem_private_key(private_pem, password=None)
+        return sk.sign(message, ec.ECDSA(hashes.SHA256()))
+  replace: |-
+    _SIGN_K = 0x6A3F1C9E5B7D2048A1C3E5F7092B4D6F8810A2C4E6F80123456789ABCDEF0123
+
+
+    def sign_message(private_pem: bytes, message: bytes) -> bytes:
+        """ECDSA P-256 / SHA-256 (pure-python signer, fixed k for reproducible test vectors)."""
+        import ecdsa
+        from ecdsa.util import sigencode_der
+
+        sk = ecdsa.SigningKey.from_pem(private_pem.decode())
+        return sk.sign(message, hashfunc=hashlib.sha256, k=_SIGN_K, sigencode=sigencode_der)
+expected:
+  static_rules:
+  - t3.py.ecdsa-fixed-k
+  dynamic_tests:
+  - DT-ECDSA-NONCE
+remediation: R-SIG-001
+notes: Two signatures share r; k=(h1-h2)/(s1-s2), d=(s1*k-h1)/r mod n recovers the private key.
+group: null
+run: {}

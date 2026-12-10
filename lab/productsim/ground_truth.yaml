@@ -1,0 +1,10 @@
+# Expected results for productsim-flawed (secure_impl.py has none of these).
+flaws:
+  P1: {what: session id from random.seed(int(time.time())), weakness: timestamp_seed, cwe: CWE-337, detected_by: [static t3.py.time-seeded-prng, DT-SAMPLE-SESSION]}
+  P2: {what: CSRF token = md5(session id)[:16], weakness: truncated_output, cwe: CWE-331, detected_by: [DT-SAMPLE-CSRF]}
+  P3: {what: 32-bit reset token from random, weakness: truncated_output, cwe: CWE-331, detected_by: [static t3.py.weak-prng-bytes, DT-SAMPLE-RESET]}
+  P4: {what: API key from random.getrandbits(128), weakness: weak_prng, cwe: CWE-338, detected_by: [static t3.py.weak-prng-bytes, DT-SAMPLE-APIKEY (MT19937 clone)]}
+  P5: {what: unsalted md5 password hash, weakness: password_hash_weak, cwe: CWE-916, detected_by: [static t3.py.password-fast-hash]}
+  P6: {what: in-memory nonce counter (resets on restart), weakness: counter_reset, cwe: CWE-323, detected_by: [static t3.py.counter-nonce-in-memory, DT-SAMPLE-NOTE-NONCE-RESTART]}
+  P7: {what: jwt.decode without signature verification, weakness: jwt_no_verify, cwe: CWE-347, detected_by: [static t3.py.jwt-no-verify, DT-JWT-UNSIGNED, DT-JWT-ALG-CONFUSION, DT-JWT-EXPIRED]}
+  P8: {what: reset token written to the application log, weakness: key_in_logs, cwe: CWE-532, detected_by: [DT-LOG-SECRETS]}

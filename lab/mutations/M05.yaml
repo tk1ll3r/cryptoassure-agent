@@ -1,0 +1,33 @@
+id: M05
+label: nonce_reuse
+title: Fixed AES-GCM IV
+track: A
+cwe: CWE-323
+cwe_accept:
+- CWE-323
+- CWE-1204
+- CWE-329
+severity: critical
+group: nonce_source
+files:
+- path: cryptovault/crypto_core.py
+  find: |-
+    def new_nonce(key_id: str) -> bytes:
+        """Random 96-bit nonce from the OS CSPRNG (SP 800-38D RBG-based IV construction)."""
+        return os.urandom(NONCE_LEN)
+  replace: |-
+    _STATIC_IV = bytes.fromhex("000102030405060708090a0b")
+
+
+    def new_nonce(key_id: str) -> bytes:
+        """Fixed 96-bit IV."""
+        return _STATIC_IV
+expected:
+  static_rules:
+  - t3.py.static-iv
+  dynamic_tests:
+  - DT-NONCE-UNIQ
+  - DT-GCM-REUSE-IMPACT
+remediation: R-NONCE-002
+run: {}
+notes: ''

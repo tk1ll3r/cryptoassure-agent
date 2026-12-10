@@ -1,0 +1,37 @@
+controls:
+- id: C01
+  file: cryptovault/session.py
+  pattern: secrets.token_urlsafe(
+  desc: Session id from secrets (CSPRNG)
+- id: C02
+  file: cryptovault/retry.py
+  pattern: random.uniform(
+  desc: random only for retry jitter (non-security use)
+- id: C03
+  file: cryptovault/crypto_core.py
+  pattern: os.urandom(NONCE_LEN)
+  desc: GCM nonce from os.urandom
+- id: C04
+  file: cryptovault/tokens.py
+  pattern: algorithms=["ES256"]
+  desc: jwt.decode pins the algorithm and verifies
+- id: C05
+  file: cryptovault/keyring.py
+  pattern: bytes.fromhex(rec["material_hex"])
+  desc: Key material fetched from KMS at runtime
+- id: C06
+  file: cryptovault/logutil.py
+  pattern: nonce.hex()
+  desc: Logs key_id and public nonce only
+- id: C07
+  file: cryptovault/crypto_core.py
+  pattern: AESSIV(key)
+  desc: Deterministic encryption via AES-SIV (misuse resistant)
+- id: C08
+  file: cryptovault/session.py
+  pattern: random.SystemRandom()
+  desc: SystemRandom for CSRF tokens
+- id: C09
+  file: cryptovault/crypto_core.py
+  pattern: hashlib.sha256(data)
+  desc: SHA-256 used for a public fingerprint, not for passwords

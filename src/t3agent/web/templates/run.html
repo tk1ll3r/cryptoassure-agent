@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ m.run_id }}{% endblock %}
+{% block content %}
+<div class="flex"><h1>{{ m.target_id }}</h1><span class="muted mono">{{ m.run_id }} · {{ m.mode }}</span>
+<span class="right">{% if report %}<a class="btn" href="/reports/{{ m.run_id }}.html" target="_blank">Báo cáo HTML</a>{% endif %}
+<button onclick="verify()">Kiểm hash-chain</button></span></div>
+<div class="card flex">
+  {% if m.gate %}<span class="verdict v-{{ m.gate.verdict }}">{{ m.gate.verdict }}</span>{% else %}<span class="verdict" id="status">{{ m.status }}</span>{% endif %}
+  <div><div>{% for x in (m.gate.reasons if m.gate else []) %}<div>{{ x }}</div>{% endfor %}</div>
+  <div class="small muted">{{ m.created_at }} → {{ m.finished_at or "đang chạy" }} · {{ r.evidence|length }} bản ghi bằng chứng · <span id="chain"></span></div></div>
+</div>
+
+{% if m.status == "running" %}
+<h2>Tiến trình</h2><div class="log" id="log"></div>
+<script>
+const log = document.getElementById("log");
+const es = new EventSource("/runs/{{ m.run_id }}/events");
+es.onmessage = (e) => { const d = JSON.parse(e.data); const div = document.createElement("div");
+  div.textContent = d.ts.slice(11,19) + "  " + d.message; if (d.status) div.className = "st-" + d.status; log.appendChild(div); log.scrollTop = log.scrollHeight; };
+es.addEventListener("done", () => { es.close(); setTimeout(() => location.reload(), 600); });
+</script>
+{% endif %}
+
+<h2>Finding ({{ r.findings|length }})</h2>
+<table><thead><tr><th>ID</th><th>Mức</th><th>Tin cậy</th><th>CWE</th><th>Finding</th><th>Vị trí</th><th>Ngữ cảnh</th><th>Bằng chứng</th></tr></thead><tbody>
+{% for f in r.findings %}
+<tr><td>{{ f.finding_id|tail }}</td><td><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.confidence }}</td>
+<td>{{ f.cwe.id if f.cwe else "-" }}</td>
+<td>{{ f.title }}<details class="small"><summary>chi tiết</summary>
+<div>{{ f.description }}</div>{% if f.cwe %}<div class="muted">{{ f.cwe.rationale }}</div>{% endif %}
+{% for c in f.extra.get("confirmed_by", []) %}<div>Xác nhận động ({{ c.test_id }}): {{ c.summary }}</div>{% endfor %}
+{% for c in f.extra.get("consequences", []) %}<div>Hệ quả: {{ c.description }}</div>{% endfor %}
+{% if f.location and f.location.snippet %}<pre>{{ f.location.snippet }}</pre>{% endif %}
+{% if f.remediation %}<div>Khắc phục: <b>{{ f.remediation.remediation_id }}</b> {{ f.remediation.title }}</div>{% endif %}
+</details></td>
+<td class="mono small">{% if f.location %}{{ f.location.file.split("/")[-1] }}{% if f.location.line %}:{{ f.location.line }}{% endif %}{% endif %}</td>
+<td class="small">{{ f.context or "production" }}</td>
+<td class="small mono">{% for e in f.evidence_ids %}<a href="/runs/{{ m.run_id }}/evidence/{{ e|tail }}">{{ e|tail }}</a> {% endfor %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">Không có finding.</td></tr>{% endfor %}
+</tbody></table>
+
+{% if dyn %}
+<h2>Kiểm thử động</h2>
+<table><thead><tr><th>Test</th><th>Kết quả</th><th>Tóm tắt</th><th>Thời gian</th></tr></thead><tbody>
+{% for t in dyn %}<tr><td class="mono"><a href="/runs/{{ m.run_id }}/evidence/{{ t.evidence_id|tail }}">{{ t.test_id }}</a></td><td class="st-{{ t.status }}"><b>{{ t.status }}</b></td><td>{{ t.summary }}</td><td class="small">{{ t.duration_s }}s</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+{% if cov %}
+<h2>Ma trận yêu cầu</h2>
+<table><thead><tr><th>Yêu cầu</th><th>Trạng thái</th><th>Kiểm tra</th></tr></thead><tbody>
+{% for rid, v in cov.items() %}<tr><td title="{{ v.text }}"><b>{{ rid }}</b></td><td class="st-{{ v.status }}">{{ v.status }}</td>
+<td class="small">{% for c in v.checks %}{{ c.check }}=<span class="st-{{ c.status }}">{{ c.status }}</span>{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+<h2>Nhật ký bằng chứng ({{ r.evidence|length }})</h2>
+<table><thead><tr><th>#</th><th>Loại</th><th>Tool</th><th>Tóm tắt</th><th>Hash</th></tr></thead><tbody>
+{% for e in r.evidence %}<tr><td class="mono small"><a href="/runs/{{ m.run_id }}/evidence/{{ e.evidence_id|tail }}">{{ e.evidence_id|tail }}</a></td><td class="small">{{ e.kind }}</td><td class="mono small">{{ e.tool or "" }}</td><td class="small">{{ e.summary }}</td><td class="mono small muted">{{ e.hash|short }}</td></tr>{% endfor %}
+</tbody></table>
+<script>
+async function verify(){ const r = await fetch("/runs/{{ m.run_id }}/verify"); const d = await r.json();
+  const el = document.getElementById("chain"); el.textContent = d.ok ? ("hash-chain OK (" + d.records + " bản ghi)") : ("hash-chain LỖI: " + d.errors.join("; ")); el.className = d.ok ? "st-PASS" : "st-FAIL"; }
+</script>
+{% endblock %}

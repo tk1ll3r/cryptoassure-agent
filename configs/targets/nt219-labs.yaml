@@ -1,0 +1,41 @@
+id: nt219-labs
+name: NT219 course lab code (read-only)
+description: Existing NT219 lab code (Python + C/C++ with OpenSSL / Crypto++), scanned in place, never modified
+kind: source
+authorized: true
+owner: student (own coursework)
+environment: coursework
+tags: [nt219, python, cpp, openssl, cryptopp, read-only]
+source:
+  paths:
+    - ../week04_codes
+    - ../week05_codes
+    - ../week06_Codes
+    - ../week07_codes
+    - ../week08_Codes
+    - ../week09-Codes
+    - ../week10
+    - ../week11-Codes
+    - ../LAB03
+    - ../LAB04
+    - ../MITM_Lab
+  languages: [python, c, cpp]
+  exclude: [".venv", "venv", "__pycache__", ".git", "node_modules", "build", "*.egg-info", ".vscode", "include", "lib", "*.so", "*.a", "*.o", "*.exe", "*.dll"]
+  context_rules:
+    - {glob: "*/tests/*", context: test_code, note: "unit tests / known-answer vectors"}
+    - {glob: "test_*.py", context: test_code}
+    - {glob: "*/Cryptanalysis/*", context: attack_demo, note: "code that demonstrates an attack on purpose"}
+    - {glob: "*/ECC_Cryptanalysis/*", context: attack_demo}
+    - {glob: "*/SHA_MAC_Cryptanalysis/*", context: attack_demo}
+    - {glob: "*/AES_Analisys/*", context: attack_demo}
+    - {glob: "*AES_attacks*", context: attack_demo}
+    - {glob: "*/MITM_Lab/*", context: attack_demo}
+    - {glob: "*/week0*", context: teaching_demo}
+    - {glob: "*/week1*", context: teaching_demo}
+    - {glob: "*/LAB0*", context: teaching_demo}
+sbom:
+  - type: system
+    components:
+      - {name: openssl, version: "3.0.13", purl: "pkg:deb/ubuntu/openssl@3.0.13", note: "Ubuntu 24.04 package; distro backports fixes without changing the upstream version"}
+      - {name: openssl, version: "4.0.3", purl: "pkg:generic/openssl@4.0.3", note: "self-built in ~/openssl-4.0.3-gcc"}
+      - {name: cryptopp, version: "8.9.0", purl: "pkg:generic/cryptopp@8.9.0", note: "/usr/include/cryptopp/config_ver.h CRYPTOPP_VERSION 890"}

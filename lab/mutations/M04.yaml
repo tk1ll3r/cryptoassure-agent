@@ -1,0 +1,37 @@
+id: M04
+label: counter_reset
+title: AES-GCM counter nonce kept in RAM, resets on restart
+track: A
+cwe: CWE-323
+cwe_accept:
+- CWE-323
+severity: critical
+group: nonce_source
+files:
+- path: cryptovault/crypto_core.py
+  find: |-
+    def new_nonce(key_id: str) -> bytes:
+        """Random 96-bit nonce from the OS CSPRNG (SP 800-38D RBG-based IV construction)."""
+        return os.urandom(NONCE_LEN)
+  replace: |-
+    import threading
+
+    _counter = 0
+    _counter_lock = threading.Lock()
+
+
+    def new_nonce(key_id: str) -> bytes:
+        """Deterministic 96-bit counter nonce (SP 800-38D sec. 8.2.1), kept in process memory."""
+        global _counter
+        with _counter_lock:
+            _counter += 1
+            return _counter.to_bytes(NONCE_LEN, "big")
+expected:
+  static_rules:
+  - t3.py.counter-nonce-in-memory
+  dynamic_tests:
+  - DT-NONCE-RESTART
+  - DT-GCM-REUSE-IMPACT
+remediation: R-NONCE-001
+notes: Counter construction is allowed by SP 800-38D only if the counter never repeats for a key; process restart resets it.
+run: {}

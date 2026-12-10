@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Báo cáo {{ m.target_id }} · {{ m.run_id }}</title>
+<style>{% include "_style.css" %}</style></head>
+<body><main>
+<h1>Báo cáo kiểm thử: {{ m.target_id }}</h1>
+<div class="muted">Run <code>{{ m.run_id }}</code> · {{ m.mode }} · {{ m.created_at }} → {{ m.finished_at }} · policy: {{ policy_mode }} (chưa bật ràng buộc)</div>
+
+<div class="card">
+  <span class="verdict v-{{ gate.verdict }}">{{ gate.verdict or "?" }}</span>
+  <span class="muted small">&nbsp;duyệt: {{ gate.approver }}</span>
+  <ul>{% for r in gate.reasons or [] %}<li>{{ r }}</li>{% endfor %}</ul>
+  {% if gaps %}<div class="small"><b>Chưa được kiểm chứng:</b><ul>{% for g in gaps %}<li>{{ g }}</li>{% endfor %}</ul></div>{% endif %}
+  <div class="small muted">Môi trường {{ ti.environment or "-" }}{% if dyn_level %} · mức test động <code>{{ dyn_level }}</code>{% endif %}{% if requests %} · {{ requests.requests }} request tới service{% endif %}{% if ti.git %} · git <code>{{ ti.git.commit[:12] }}</code>{% endif %}</div>
+  <div class="small muted">Bằng chứng: {{ n_evidence }} bản ghi · hash-chain {{ "hợp lệ" if chain.ok else "LỖI" }} · head <code>{{ chain.head[:24] }}…</code> · nguồn <code>{{ (m.target_source_sha256 or "-")[:16] }}</code></div>
+</div>
+
+{% if eng %}
+<div class="card small"><b>Phạm vi và cho phép</b> <span class="muted">(chỉ ghi nhận, chưa ràng buộc)</span>
+<ul><li>Văn bản cho phép: {{ eng.authorization_ref or "-" }}</li><li>Liên hệ: {{ eng.owner_contact or "-" }}</li>
+<li>Host: {{ (eng.scope_hosts or []) | join(", ") or "-" }}{% if eng.scope_paths %} · đường dẫn: {{ eng.scope_paths | join(", ") }}{% endif %}</li>
+{% if eng.window %}<li>Khung giờ: {{ eng.window.start }} → {{ eng.window.end }}</li>{% endif %}
+{% if eng.test_accounts %}<li>Tài khoản test: {{ eng.test_accounts | join(", ") }} (thu hồi sau khi chạy)</li>{% endif %}
+{% if eng.notes %}<li>{{ eng.notes }}</li>{% endif %}</ul></div>
+{% endif %}
+
+<div class="grid">
+{% for k in ["critical","high","medium","low","info"] %}<div class="stat"><span class="sev-{{ k }}">{{ k }}</span><b>{{ sev[k] }}</b></div>{% endfor %}
+</div>
+
+{% if retest %}
+<h2>Kiểm lại sau khi sửa <span class="small muted">so với {{ retest.retest_of }}</span></h2>
+<p class="small">Test chạy lại: {{ retest.tests_rerun | join(", ") or "chỉ static" }} · {% for k, v in retest.counts.items() %}<b>{{ k }}</b> {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<table class="small"><thead><tr><th>Trạng thái</th><th>Finding cũ</th><th>Finding mới</th><th>Test</th></tr></thead><tbody>
+{% for r in retest.rows %}<tr><td class="st-{{ 'PASS' if r.status == 'fixed' else ('FAIL' if r.status in ('still_open', 'new') else 'ERROR') }}"><b>{{ r.status }}</b></td>
+<td>{% if r.old %}{{ r.old.weakness }} <code>{{ r.old.location | rel }}</code>{% endif %}</td><td>{% if r.new %}{{ r.new.weakness }} <code>{{ r.new.location | rel }}</code>{% endif %}</td>
+<td class="mono">{% for t, st in (r.tests or {}).items() %}{{ t }}={{ st }} {% endfor %}{{ r.note or "" }}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+<h2>Finding</h2>
+<table><thead><tr><th>ID</th><th>Mức</th><th>Tin cậy</th><th>CWE</th><th>Finding</th><th>Vị trí</th><th>Ngữ cảnh</th></tr></thead><tbody>
+{% for f in findings %}
+<tr><td><a href="#{{ f.finding_id.split(':')[-1] }}">{{ f.finding_id.split(":")[-1] }}</a></td>
+<td><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.confidence }}</td>
+<td>{{ f.cwe.id if f.cwe else "-" }}</td><td>{{ f.title }}</td><td class="mono small">{{ f._loc }}</td><td>{{ f.context or "production" }}</td></tr>
+{% endfor %}
+</tbody></table>
+
+{% for f in findings %}
+<div class="card" id="{{ f.finding_id.split(':')[-1] }}">
+<h3><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.finding_id.split(":")[-1] }}. {{ f.title }}</h3>
+<div class="small muted">weakness <code>{{ f.weakness }}</code> · track {{ f.track }} · tin cậy {{ f.confidence }} · grounding {{ f.grounding }} · {{ f.requirement_ids | join(", ") }} · phát hiện bởi {{ f.detectors | join(", ") }}</div>
+{% if f.cwe %}<p><b>{{ f.cwe.id }}</b> {{ f.cwe.name or "" }}<br><span class="small muted">{{ f.cwe.rationale }}</span></p>{% endif %}
+{% if f.location and f.location.snippet %}<pre>{{ f._loc }}
+{{ f.location.snippet }}</pre>{% endif %}
+{% if f.description %}<p>{{ f.description }}</p>{% endif %}
+<ul>
+{% for c in f.extra.get("confirmed_by", []) %}<li><b>Xác nhận động</b> ({{ c.test_id }}): {{ c.summary }}</li>{% endfor %}
+{% for c in f.extra.get("likely_code", []) %}<li><b>Code có thể gây ra:</b> <code>{{ c.location | rel }}</code> ({{ c.finding_id.split(":")[-1] }}, {{ c.weakness }})</li>{% endfor %}
+{% for c in f.extra.get("related_dynamic", []) %}<li><b>Liên quan tới kết quả động:</b> {{ c.test_id }} ({{ c.weakness }})</li>{% endfor %}
+{% for c in f.extra.get("consequences", []) %}<li><b>Hệ quả gộp vào:</b> {{ c.description or c.title }}</li>{% endfor %}
+{% for c in f.extra.get("contradictions", []) %}<li><b>Mâu thuẫn:</b> {{ c }}</li>{% endfor %}
+{% for cv in f.cves %}<li><b>{{ cv.cve_id }}</b> ({{ cv.component }} {{ cv.version }}): {{ cv.applicability }}{% if cv.cvss %}, CVSS {{ cv.cvss }}{% endif %}{% if cv.kev %}, <b>KEV</b>{% endif %}. {{ cv.reason or "" }}</li>{% endfor %}
+{% for a in f.attack %}<li><b>ATT&amp;CK {{ a.technique_id }}</b> {{ a.name or "" }}: {{ a.rationale or "" }}</li>{% endfor %}
+</ul>
+{% if f.remediation %}<p><b>Khắc phục {{ f.remediation.remediation_id }}:</b> {{ f._rem.get("title","") }}. {{ f._rem.get("fix","") }}
+{% if f._rem.get("retest") %}<br><span class="small">Test phải chạy lại: {{ f._rem.retest | join(", ") }}</span>{% endif %}
+{% if f._rem.get("post_action") %}<br><span class="small">Sau khi sửa: {{ f._rem.post_action }}</span>{% endif %}</p>{% endif %}
+<details><summary class="small">Bằng chứng ({{ f._ev | length }})</summary><ul class="small">
+{% for e in f._ev %}<li><code>{{ e.evidence_id }}</code> {{ e.get("tool") or "" }}: {{ e.get("summary") or "" }}</li>{% endfor %}
+</ul></details>
+</div>
+{% endfor %}
+
+{% if dynamic %}
+<h2>Kiểm thử động{% if dyn_level %} <span class="small muted">mức {{ dyn_level }}</span>{% endif %}</h2>
+<table><thead><tr><th>Test</th><th>Kết quả</th><th>Tóm tắt</th><th>Request</th><th>Yêu cầu</th><th>Bằng chứng</th></tr></thead><tbody>
+{% for t in dyn_run %}<tr><td class="mono">{{ t.test_id }}</td><td class="st-{{ t.status }}"><b>{{ t.status }}</b></td><td>{{ t.summary }}</td><td class="small">{{ t.observations.get("requests_sent", "") }}</td><td class="small">{{ t.requirements | join(", ") }}</td><td class="mono small">{{ t.evidence_id.split(":")[-1] }}</td></tr>{% endfor %}
+</tbody></table>
+{% if dyn_skip %}<details><summary class="small">Không chạy ({{ dyn_skip | length }} test)</summary><table class="small"><tbody>
+{% for t in dyn_skip %}<tr><td class="mono">{{ t.test_id }}</td><td>{{ t.summary }}</td></tr>{% endfor %}
+</tbody></table></details>{% endif %}
+{% endif %}
+
+{% if sbom %}
+<h2>SBOM ({{ sbom.n_components }} thành phần, {{ sbom.n_crypto }} liên quan mật mã)</h2>
+<table><thead><tr><th>Thành phần</th><th>Phiên bản</th><th>PURL</th><th>Crypto</th></tr></thead><tbody>
+{% for c in sbom.components %}<tr><td>{{ c.name }}</td><td>{{ c.version or "?" }}</td><td class="mono small">{{ c.purl }}</td><td>{{ "✓" if c.crypto else "" }}</td></tr>{% endfor %}
+</tbody></table>
+{% for n in sbom.notes %}<p class="small muted">{{ n }}</p>{% endfor %}
+{% endif %}
+
+<h2>Ma trận yêu cầu</h2>
+<table><thead><tr><th>Yêu cầu</th><th>Trạng thái</th><th>Kiểm tra → bằng chứng</th></tr></thead><tbody>
+{% for rid, v in coverage.items() %}<tr><td title="{{ v.text }}"><b>{{ rid }}</b><div class="small muted">{{ v.text }}</div></td><td class="st-{{ v.status }}">{{ v.status }}</td>
+<td class="small">{% for c in v.checks %}<div>{{ c.check }} = <span class="st-{{ c.status }}">{{ c.status }}</span>{% if c.evidence_id %} <code>{{ c.evidence_id.split(":")[-1] }}</code>{% endif %}</div>{% endfor %}</td></tr>{% endfor %}
+</tbody></table>
+
+<h2>Tính toàn vẹn bằng chứng</h2>
+<p>Hash-chain: <b>{{ "OK" if chain.ok else "LỖI" }}</b>, {{ chain.records }} bản ghi. Kiểm lại: <code>./t3 runs verify {{ m.run_id }}</code></p>
+{% for e in chain.errors %}<p class="st-FAIL">{{ e }}</p>{% endfor %}
+</main></body></html>

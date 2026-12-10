@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ rec.evidence_id }}{% endblock %}
+{% block content %}
+<p><a href="/runs/{{ run_id }}">← {{ run_id }}</a></p>
+<h1 class="mono">{{ rec.evidence_id }}</h1>
+<table><tbody>
+<tr><th>Loại</th><td>{{ rec.kind }}</td></tr>
+<tr><th>Tool</th><td class="mono">{{ rec.tool or "" }} {{ rec.tool_version or "" }}</td></tr>
+<tr><th>Thời điểm</th><td>{{ rec.ts }}</td></tr>
+<tr><th>Tóm tắt</th><td>{{ rec.summary }}</td></tr>
+<tr><th>Tham số</th><td><pre>{{ rec.args|pretty }}</pre></td></tr>
+<tr><th>SHA-256 kết quả</th><td class="mono small">{{ rec.result_sha256 }} ({{ rec.result_path }})</td></tr>
+<tr><th>prev_hash → hash</th><td class="mono small">{{ rec.prev_hash }}<br>{{ rec.hash }}</td></tr>
+</tbody></table>
+<h2>Kết quả thô</h2>
+<pre>{{ result|pretty }}</pre>
+{% endblock %}

@@ -1,0 +1,22 @@
+id: M11
+label: truncated_output
+title: Session identifiers only 32 bits long
+track: A
+cwe: CWE-331
+cwe_accept:
+- CWE-331
+- CWE-334
+severity: medium
+files:
+- path: cryptovault/config.py
+  find: SESSION_BYTES = 32
+  replace: SESSION_BYTES = 4
+expected:
+  static_rules:
+  - t3.py.short-token
+  dynamic_tests:
+  - DT-SESSION-ENTROPY
+remediation: R-RNG-003
+group: null
+run: {}
+notes: ''

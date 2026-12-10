@@ -1,0 +1,29 @@
+id: M13
+label: vulnerable_dependency
+title: Dependencies pinned to versions with known CVEs
+track: B
+cwe: null
+cwe_accept:
+- CWE-1395
+- CWE-1104
+severity: high
+files:
+- path: requirements.txt
+  find: PyJWT==2.15.1
+  replace: PyJWT==2.3.0
+- path: requirements.txt
+  find: httpx==0.29.0
+  replace: |-
+    httpx==0.29.0
+    ecdsa==0.13
+expected:
+  static_rules: []
+  dynamic_tests: []
+  cves:
+  - CVE-2022-29217
+  - CVE-2019-14853
+  - CVE-2019-14859
+remediation: R-DEP-001
+notes: 'SBOM-only: the running process still uses the venv packages. Applicability must be decided per component/version.'
+group: null
+run: {}

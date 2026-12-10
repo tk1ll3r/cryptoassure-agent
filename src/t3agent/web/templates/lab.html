@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Lab{% endblock %}
+{% block content %}
+<div class="flex"><h1>Lab</h1><span class="right">
+<form method="post" action="/lab/up" style="display:inline"><button>Bật tất cả</button></form>
+<form method="post" action="/lab/down" style="display:inline"><button>Tắt tất cả</button></form></span></div>
+<table><thead><tr><th>Dịch vụ</th><th>Trạng thái</th><th>URL</th><th>Build</th><th>PID</th><th></th></tr></thead><tbody>
+{% for s in lab %}
+<tr><td><b>{{ s.service }}</b></td><td><span class="dot {{ 'on' if s.healthy else 'off' }}"></span>{{ "healthy" if s.healthy else ("running" if s.running else "stopped") }}</td>
+<td class="mono small">{{ s.url }}</td><td class="small">{{ s.build or "" }}</td><td class="small">{{ s.pid or "" }}</td>
+<td>{% for a in ["start","restart","stop"] %}<form method="post" action="/lab/{{ a }}" style="display:inline"><input type="hidden" name="service" value="{{ s.service }}"><button class="small">{{ a }}</button></form> {% endfor %}</td></tr>
+{% endfor %}
+</tbody></table>
+
+<h2>Mutation (lỗi cài)</h2>
+<form method="post" action="/lab/build-flawed" class="card flex">
+<label>Bộ mutation cho cryptovault-flawed <input name="mutations" value="{{ default|join(',') }}" size="48" class="mono"></label>
+<button class="primary">Build lại + restart</button></form>
+<form method="post" action="/lab/build-variant" class="card flex">
+<label>Build single-mutant và chạy trên cổng variant <select name="mutations">{% for m in muts %}<option>{{ m.id }}</option>{% endfor %}</select></label><button>Build + start</button></form>
+<table><thead><tr><th>ID</th><th>Nhãn</th><th>CWE</th><th>Mức</th><th>Mô tả</th><th>Detector kỳ vọng</th></tr></thead><tbody>
+{% for m in muts %}<tr><td><b>{{ m.id }}</b>{% if m.id in default %} <span class="small muted">(mặc định)</span>{% endif %}</td><td class="mono small">{{ m.label }}</td><td>{{ m.cwe or "-" }}</td>
+<td><span class="badge sev-{{ m.severity }}">{{ m.severity }}</span></td><td>{{ m.title }}</td>
+<td class="small mono">{{ (m.expected.get("static_rules", []) + m.expected.get("dynamic_tests", []) + m.expected.get("cves", []))|join(", ") }}</td></tr>{% endfor %}
+</tbody></table>
+{% endblock %}

@@ -1,0 +1,29 @@
+# Remediation templates. `retest` lists the deterministic tests that must pass after the fix (SR-08).
+remediations:
+  R-RNG-001: {title: "Use the OS CSPRNG for security values", fix: "Replace random/Mersenne Twister with secrets.token_bytes / os.urandom (Python), RAND_bytes (OpenSSL), AutoSeededRandomPool (Crypto++), SecureRandom (Java).", retest: [DT-NONCE-UNIQ, DT-NONCE-PREDICT, DT-NONCE-CONCURRENT]}
+  R-RNG-002: {title: "Do not seed PRNGs from the clock", fix: "Remove random.seed(time...) / srand(time(NULL)); draw security values from the CSPRNG (secrets) which needs no seeding.", retest: [DT-SESSION-PREDICT, DT-SESSION-ENTROPY]}
+  R-RNG-003: {title: "Use at least 128 bits for unpredictable identifiers", fix: "Raise the length to >= 16 bytes (32 recommended) from secrets.token_urlsafe.", retest: [DT-SESSION-ENTROPY]}
+  R-RNG-004: {title: "Never share PRNG state across processes", fix: "Draw nonces from os.urandom per call (fork-safe) or re-seed from the CSPRNG after fork; never seed at import time.", retest: [DT-NONCE-CONCURRENT, DT-NONCE-UNIQ]}
+  R-RNG-005: {title: "Block until the entropy pool is initialised", fix: "Use getrandom() without GRND_NONBLOCK; delay key generation until after boot entropy is ready.", retest: []}
+  R-NONCE-001: {title: "Make counter nonces restart-safe or use random 96-bit nonces", fix: "Either persist and reserve counter blocks durably before use (write-ahead), or switch to os.urandom(12) per message with a per-key invocation limit (< 2^32 for random IVs).", retest: [DT-NONCE-RESTART, DT-NONCE-UNIQ, DT-NONCE-CONCURRENT, DT-GCM-REUSE-IMPACT]}
+  R-NONCE-002: {title: "Unique nonce per (key, message)", fix: "Generate a fresh 96-bit nonce with os.urandom(12) for every encryption; never use constants.", retest: [DT-NONCE-UNIQ, DT-GCM-REUSE-IMPACT]}
+  R-SIG-001: {title: "Never supply k to ECDSA", fix: "Let the library generate k (OpenSSL / cryptography) or use RFC 6979 deterministic nonces; remove k= arguments.", retest: [DT-ECDSA-NONCE], post_action: "the signing key must be considered compromised: rotate k-sign-01"}
+  R-KEY-001: {title: "Fetch keys from the KMS; remove literals", fix: "Delete the key literal and obtain key material through the KMS/keyring; rotate the exposed key.", retest: [DT-KEY-ROTATION], post_action: "rotate every key that was hard-coded"}
+  R-KEY-002: {title: "Enforce the cryptoperiod", fix: "Reject keys whose state != active or expires_at < now before use.", retest: [DT-KEY-EXPIRED-USE]}
+  R-KEY-003: {title: "Unique per-device keys", fix: "Provision a unique key per device (derive from a device secret with HKDF, or generate on first boot).", retest: []}
+  R-KEY-004: {title: "Move private keys out of the source tree", fix: "Store private keys in the KMS/HSM or a secrets manager; restrict file permissions to 0600 and exclude from VCS.", retest: []}
+  R-ALG-001: {title: "Replace ECB with an AEAD / SIV mode", fix: "Use AES-SIV (deterministic, misuse resistant) when equality matching is needed, otherwise AES-GCM.", retest: [DT-FIELD-ECB]}
+  R-ALG-002: {title: "Replace broken ciphers", fix: "Use AES-GCM or ChaCha20-Poly1305.", retest: []}
+  R-ALG-003: {title: "Raise key sizes", fix: "RSA >= 3072 (>= 2048 legacy), EC P-256 or stronger.", retest: []}
+  R-ALG-004: {title: "Replace MD5/SHA-1", fix: "Use SHA-256 or SHA-3 for integrity; HMAC-SHA-256 for MACs.", retest: []}
+  R-ALG-005: {title: "Use RSA-OAEP", fix: "Use OAEP (SHA-256) for RSA encryption; prefer hybrid encryption.", retest: []}
+  R-ALG-006: {title: "Use a vetted AEAD implementation", fix: "Use the library AEAD API and verify the tag before releasing plaintext.", retest: [DT-AEAD-TAMPER, DT-AEAD-KAT]}
+  R-PWD-001: {title: "Use a memory-hard password hash", fix: "Argon2id / scrypt / PBKDF2-HMAC-SHA256 with >= 600000 iterations and a random 16-byte salt.", retest: []}
+  R-JWT-001: {title: "Always verify JWT signatures with a pinned algorithm", fix: "jwt.decode(token, key, algorithms=[\"ES256\"], audience=..., issuer=...) without disabling verify_signature.", retest: [DT-JWT-UNSIGNED, DT-JWT-EXPIRED, DT-JWT-ALG-CONFUSION]}
+  R-JWT-002: {title: "Enforce token expiry", fix: "Keep verify_exp enabled and use short TTLs.", retest: [DT-JWT-EXPIRED]}
+  R-LOG-001: {title: "Never log key material or plaintext", fix: "Log key_id, key version and public nonce/fingerprints only.", retest: [DT-LOG-SECRETS], post_action: "purge existing logs and rotate the logged keys"}
+  R-CMP-001: {title: "Constant-time comparison", fix: "hmac.compare_digest (Python) / CRYPTO_memcmp (OpenSSL) / VerifyBufsEqual (Crypto++).", retest: []}
+  R-TLS-001: {title: "Enable certificate validation", fix: "Remove verify=False / CERT_NONE; pin the CA bundle.", retest: []}
+  R-TLS-002: {title: "Renew certificates from a trusted CA", fix: "Issue a short-lived certificate from the organisation CA with the right SAN; automate renewal.", retest: [DT-TLS-CERT]}
+  R-TLS-003: {title: "Restrict TLS to 1.2+/AEAD/ECDHE", fix: "TLS 1.2 with ECDHE+AEAD suites only, prefer TLS 1.3.", retest: [DT-TLS-CERT]}
+  R-DEP-001: {title: "Upgrade the vulnerable dependency", fix: "Upgrade to a fixed version (see CVE record), regenerate the SBOM and re-check applicability.", retest: []}

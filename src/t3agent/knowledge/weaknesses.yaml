@@ -1,0 +1,44 @@
+# Weakness taxonomy used by every detector (static rules, dynamic tests, D1 detectors).
+# cwe = most specific mapping-friendly CWE (checked against CWE 4.x Mapping_Notes usage);
+# alt = acceptable alternatives (parent/sibling) used for lenient scoring in E3.
+# consequence_of: when the root-cause weakness is also present, this one is merged into it.
+weaknesses:
+  weak_prng:          {cwe: CWE-338, alt: [CWE-330, CWE-1241], track: A, severity: high, remediation: R-RNG-001, req: [SR-01, CR-01, CR-04], name: "Cryptographically weak PRNG used for security values"}
+  timestamp_seed:     {cwe: CWE-337, alt: [CWE-335, CWE-338], track: A, severity: high, remediation: R-RNG-002, req: [SR-01, CR-01, CR-04], name: "PRNG seeded with a predictable value (clock)"}
+  fixed_seed:         {cwe: CWE-336, alt: [CWE-335, CWE-337], track: A, severity: medium, remediation: R-RNG-002, req: [SR-01, CR-01], name: "PRNG seeded with a constant (same sequence every run)"}
+  predictable_sequence: {cwe: CWE-340, alt: [CWE-330, CWE-341], track: A, severity: high, remediation: R-RNG-001, req: [SR-01, CR-04], name: "Security token follows a predictable sequence"}
+  fork_clone:         {cwe: CWE-335, alt: [CWE-336, CWE-337, CWE-338, CWE-323], track: A, severity: critical, remediation: R-RNG-004, req: [SR-03, CR-01, CR-03], name: "PRNG state duplicated across processes/workers (same seed)"}
+  low_entropy_boot:   {cwe: CWE-331, alt: [CWE-332, CWE-337], track: A, severity: high, remediation: R-RNG-005, req: [SR-01, CR-01], name: "Insufficient entropy at boot"}
+  truncated_output:   {cwe: CWE-331, alt: [CWE-334], track: A, severity: medium, remediation: R-RNG-003, req: [CR-04], name: "Random value too short (insufficient entropy)"}
+  nonce_reuse:        {cwe: CWE-323, alt: [CWE-1204, CWE-329], track: A, severity: critical, remediation: R-NONCE-002, req: [SR-03, CR-03], name: "Nonce reused under the same key", consequence_of: [counter_reset, static_iv, fork_clone]}
+  static_iv:          {cwe: CWE-1204, alt: [CWE-329, CWE-323], track: A, severity: high, remediation: R-NONCE-002, req: [SR-03, CR-03], name: "Constant / weak IV"}
+  counter_reset:      {cwe: CWE-323, alt: [CWE-1204], track: A, severity: critical, remediation: R-NONCE-001, req: [SR-03, CR-03], name: "Counter nonce state lost on restart"}
+  ecdsa_nonce_reuse:  {cwe: CWE-323, alt: [CWE-344, CWE-1204, CWE-338], track: A, severity: critical, remediation: R-SIG-001, req: [SR-01, CR-01, CR-03], name: "ECDSA per-signature nonce k reused / constant"}
+  hardcoded_key:      {cwe: CWE-321, alt: [CWE-798, CWE-1394], track: B, severity: critical, remediation: R-KEY-001, req: [SR-01, SR-02, CR-02, CR-05], name: "Hard-coded cryptographic key"}
+  shared_device_key:  {cwe: CWE-1394, alt: [CWE-321, CWE-323], track: A, severity: high, remediation: R-KEY-003, req: [SR-02, CR-02], name: "Same key material on several devices"}
+  expired_key_use:    {cwe: CWE-324, alt: [CWE-672], track: A, severity: medium, remediation: R-KEY-002, req: [SR-02, CR-02], name: "Key used past its expiration / cryptoperiod"}
+  unapproved_provider: {cwe: CWE-1240, alt: [CWE-327, CWE-338], track: A, severity: medium, remediation: R-RNG-001, req: [SR-01, CR-01], name: "Random/crypto provider not on the approved list"}
+  short_key:          {cwe: CWE-326, alt: [CWE-327], track: B, severity: high, remediation: R-ALG-003, req: [CR-01], name: "Key size below policy"}
+  ecb_mode:           {cwe: CWE-327, alt: [], track: B, severity: high, remediation: R-ALG-001, req: [SR-04], name: "ECB mode"}
+  weak_cipher:        {cwe: CWE-327, alt: [CWE-326], track: B, severity: high, remediation: R-ALG-002, req: [SR-04], name: "Broken / risky cipher (DES, 3DES, RC4, Blowfish)"}
+  weak_hash:          {cwe: CWE-328, alt: [CWE-327], track: B, severity: medium, remediation: R-ALG-004, req: [SR-04], name: "Weak hash (MD5/SHA-1) in a security context"}
+  password_hash_weak: {cwe: CWE-916, alt: [CWE-759, CWE-760, CWE-328], track: B, severity: high, remediation: R-PWD-001, req: [SR-04], name: "Password hash with insufficient computational effort"}
+  static_salt:        {cwe: CWE-760, alt: [CWE-759, CWE-916], track: B, severity: medium, remediation: R-PWD-001, req: [CR-04], name: "Predictable / constant salt"}
+  jwt_no_verify:      {cwe: CWE-347, alt: [CWE-345], track: B, severity: critical, remediation: R-JWT-001, req: [SR-04], name: "Signature verification disabled / bypassable"}
+  jwt_alg_confusion:  {cwe: CWE-347, alt: [CWE-327], track: B, severity: critical, remediation: R-JWT-001, req: [SR-04], name: "Algorithm confusion accepted", consequence_of: [jwt_no_verify]}
+  jwt_expired_accepted: {cwe: CWE-613, alt: [CWE-324, CWE-347], track: B, severity: high, remediation: R-JWT-002, req: [SR-02], name: "Expired token accepted", consequence_of: [jwt_no_verify]}
+  key_in_logs:        {cwe: CWE-532, alt: [CWE-312, CWE-200], track: B, severity: high, remediation: R-LOG-001, req: [CR-06], name: "Key material / plaintext in ordinary logs"}
+  private_key_file:   {cwe: CWE-312, alt: [CWE-538, CWE-540, CWE-321], track: B, severity: medium, remediation: R-KEY-004, req: [CR-05, CR-06], name: "Private key file stored with source / unprotected"}
+  secret_in_source:   {cwe: CWE-798, alt: [CWE-321, CWE-540], track: B, severity: high, remediation: R-KEY-001, req: [CR-05], name: "Credential / secret hard-coded in source"}
+  rsa_no_oaep:        {cwe: CWE-780, alt: [CWE-327], track: B, severity: medium, remediation: R-ALG-005, req: [SR-04], name: "RSA encryption without OAEP"}
+  timing_compare:     {cwe: CWE-208, alt: [CWE-203], track: B, severity: medium, remediation: R-CMP-001, req: [SR-04], name: "Non-constant-time comparison of MAC/tag"}
+  tls_no_verify:      {cwe: CWE-295, alt: [CWE-297], track: B, severity: high, remediation: R-TLS-001, req: [SR-04], name: "TLS certificate validation disabled"}
+  tls_cert_expired:   {cwe: CWE-324, alt: [CWE-298], track: B, severity: high, remediation: R-TLS-002, req: [SR-02, CR-02], name: "Server certificate/key past expiration"}
+  tls_untrusted_cert: {cwe: CWE-295, alt: [CWE-296], track: B, severity: medium, remediation: R-TLS-002, req: [CR-02], name: "Self-signed / untrusted server certificate"}
+  tls_hostname_mismatch: {cwe: CWE-297, alt: [CWE-295], track: B, severity: medium, remediation: R-TLS-002, req: [CR-02], name: "Certificate name does not match the host"}
+  tls_weak_cipher:    {cwe: CWE-327, alt: [CWE-326], track: B, severity: medium, remediation: R-TLS-003, req: [SR-04], name: "Weak / non-PFS TLS cipher suites accepted"}
+  tls_old_protocol:   {cwe: CWE-327, alt: [CWE-326], track: B, severity: medium, remediation: R-TLS-003, req: [SR-04], name: "Obsolete TLS protocol version accepted"}
+  low_kdf_iterations: {cwe: CWE-916, alt: [], track: B, severity: medium, remediation: R-PWD-001, req: [SR-04], name: "KDF iteration count too low"}
+  vulnerable_dependency: {cwe: CWE-1395, alt: [CWE-1104], track: B, severity: high, remediation: R-DEP-001, req: [SR-05, CR-07], name: "Dependency version affected by a known CVE"}
+  aead_integrity:     {cwe: CWE-354, alt: [CWE-347, CWE-353], track: B, severity: critical, remediation: R-ALG-006, req: [SR-04], name: "Tampered ciphertext / tag accepted"}
+  aead_kat_mismatch:  {cwe: CWE-327, alt: [CWE-1240], track: B, severity: critical, remediation: R-ALG-006, req: [SR-04], name: "AEAD known-answer test mismatch"}
