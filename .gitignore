@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+# generated / runtime
+evidence/
+reports/
+lab/runtime/
+lab/build/
+data/**/raw/
+data/**/*.jsonl
+data/**/*.jsonl.gz
+data/**/*.json.gz
+data/d2_misuse/cryptoapi-bench/
+data/d2_misuse/cambench/
+!data/**/MANIFEST.sha256
+workspace/
