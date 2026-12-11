@@ -91,6 +91,15 @@ class AuthSpec(BaseModel):
         return self
 
 
+class IdentitySpec(BaseModel):
+    """One isolated test identity. Credentials stay in env vars referenced by ``auth``."""
+
+    id: str
+    role: str
+    auth: AuthSpec
+    description: str = ""
+
+
 class JwtSpec(BaseModel):
     """Status-code oracle for JWT tests on products that expose no verify API."""
 
@@ -99,6 +108,23 @@ class JwtSpec(BaseModel):
     token_in: TokenUse = Field(default_factory=TokenUse)
     valid_if_status: list[int] = Field(default_factory=lambda: [200])
     expired_token_env: str | None = None  # an old, expired token captured by the tester
+
+
+class DPoPSpec(BaseModel):
+    """DPoP (RFC 9449) oracle: a protected request and how to obtain a proof-bound token."""
+
+    protected: ApiOp | None = None  # a request that needs a valid DPoP-bound token
+    token_url: str | None = None  # OAuth2 client-credentials token endpoint (optional)
+    client_id_env: str | None = None
+    client_secret_env: str | None = None
+    scope: str | None = None
+    access_token_env: str | None = None  # pre-provisioned DPoP-bound token (test account)
+    key_env: str | None = None  # env var holding the token's private JWK (JSON), for the tests
+    token_in: TokenUse = Field(default_factory=TokenUse)
+    proof_header: str = "DPoP"
+    valid_if_status: list[int] = Field(default_factory=lambda: [200])
+    htu_origin: str | None = None  # expected htu origin when it differs from service.base_url (proxy)
+    max_iat_age_s: int = 300
 
 
 MaterialType = Literal["session", "csrf", "reset_token", "api_key", "otp", "token", "id", "nonce", "iv", "salt", "key", "other"]
@@ -162,6 +188,7 @@ class ServiceSpec(BaseModel):
     base_url: str
     headers: dict[str, str] = Field(default_factory=dict)  # values may use ${ENV}
     auth: AuthSpec | None = None
+    identities: list[IdentitySpec] = Field(default_factory=list)
     verify_tls: bool | None = None  # None: off for the lab, on for every other environment
     ca_bundle: str | None = None
     client_cert: str | None = None  # mTLS
@@ -173,6 +200,7 @@ class ServiceSpec(BaseModel):
     lifecycle: Lifecycle | None = None
     crypto_api: CryptoApi | None = None
     jwt: JwtSpec | None = None
+    dpop: DPoPSpec | None = None
     samplers: list[Sampler] = Field(default_factory=list)
     tls: TLSSpec | None = None
     log_files: list[str] = Field(default_factory=list)

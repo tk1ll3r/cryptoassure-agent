@@ -68,6 +68,43 @@ Kết quả: {% for k, v in retest.counts.items() %}**{{ k }}** {{ v }}{% if not
 {% endfor %}
 
 {% endif %}
+{% if agent %}
+## Agent LLM
+
+| | |
+|---|---|
+| Kết nối, model | {{ agent.llm.connection }} ({{ agent.llm.provider }}), `{{ agent.llm.api_model }}`, effort {{ agent.llm.effort }}, refusal fallback {{ agent.llm.fallback }} |
+| Số lượt, lý do dừng | {{ agent.turns }}, {{ agent.stop }} |
+| Token | vào {{ agent.usage.input_tokens }} (+{{ agent.usage.cache_read_input_tokens }} đọc từ cache, {{ agent.usage.cache_write_tokens }} ghi cache), ra {{ agent.usage.output_tokens }}; tỉ lệ đọc cache {{ agent.usage.cache_hit_ratio }} |
+| Chi phí theo giá niêm yết | ${{ agent.usage.cost_usd }}{% if not agent.usage.cost_complete %} (có model không có trong bảng giá){% endif %} |
+| Agent khuyến nghị / gate kết luận | {{ agent.recommendation_vs_gate.agent or "không nộp báo cáo" }} / {{ agent.recommendation_vs_gate.gate }} |
+| Tool đã gọi | {% for n, c in agent_tools %}{{ n }}×{{ c }}{% if not loop.last %}, {% endif %}{% endfor %} |
+
+{% if agent.report %}
+Tóm tắt của agent: {{ agent.report.summary }}
+
+{% if agent.report.key_risks %}
+Rủi ro chính:
+{% for x in agent.report.key_risks %}
+- {{ x }}
+{% endfor %}
+{% endif %}
+{% if agent.report.coverage_notes %}
+
+Độ phủ: {{ agent.report.coverage_notes }}
+{% endif %}
+{% if agent.report.next_steps %}
+
+Bước tiếp theo:
+{% for x in agent.report.next_steps %}
+- {{ x }}
+{% endfor %}
+{% endif %}
+{% endif %}
+
+Transcript đầy đủ (mọi lượt của model, kèm token): `evidence/{{ m.run_id }}/transcript.json`; mỗi lượt cũng là một bản ghi `llm_turn` trong chuỗi bằng chứng.
+
+{% endif %}
 ## 1. Tổng quan finding
 
 | critical | high | medium | low | info |

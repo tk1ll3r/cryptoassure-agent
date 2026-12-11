@@ -77,14 +77,19 @@ def scan(
     no_dynamic: bool = typer.Option(False, help="skip dynamic tests"),
     no_static: bool = typer.Option(False, help="skip static analysis"),
     hunt: bool = typer.Option(False, help="also run threat hunting on the target telemetry"),
+    recon: bool = typer.Option(False, "--recon", help="run bounded read-only surface discovery before dynamic tests"),
+    recon_max_pages: int = typer.Option(40, help="recon: maximum pages to fetch"),
     nonce_samples: int = typer.Option(1500, help="sequential encryptions for nonce tests"),
     require_vuln_intel: bool = typer.Option(False, help="gate: CVE applicability must be established"),
+    connection: Optional[str] = typer.Option(None, "--connection", "-c", help="agent modes: LLM connection (default: `t3 llm use`)"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="agent modes: model id"),
+    effort: Optional[str] = typer.Option(None, help="agent modes: low | medium | high | xhigh | max"),
 ) -> None:
     """Run the 10-step pre-production workflow against one target."""
     if level and level not in ("passive", "active", "full"):
         raise typer.BadParameter("level must be passive, active or full")
-    opts = {"tests": tests or None, "no_dynamic": no_dynamic, "no_static": no_static, "hunt": hunt, "nonce_samples": nonce_samples, "require_vuln_intel": require_vuln_intel,
-            "level": level, "allow_state_change": allow_state_change}
+    opts = {"tests": tests or None, "no_dynamic": no_dynamic, "no_static": no_static, "hunt": hunt, "recon": recon, "recon_max_pages": recon_max_pages,
+            "nonce_samples": nonce_samples, "require_vuln_intel": require_vuln_intel, "level": level, "allow_state_change": allow_state_change}
     if plan:
         print_plan(target, opts)
         raise typer.Exit(0)
@@ -93,12 +98,18 @@ def scan(
 
         ctx = run_pipeline(target, options=opts, progress=_progress)
     else:
-        try:
-            from t3agent.agent.loop import run_agent
-        except ImportError:
-            console.print("[red]agent mode is not built yet (Phase 6)[/]")
-            raise typer.Exit(2)
-        ctx = run_agent(target, mode=mode, options=opts, progress=_progress)
+        from t3agent.agent.llm_cli import Printer, print_agent_summary, require_credentials
+        from t3agent.agent.loop import run_agent
+
+        if mode not in ("agent", "llm-only"):
+            raise typer.BadParameter("mode must be pipeline, agent or llm-only")
+        opts["llm"] = {k: v for k, v in {"connection": connection, "model": model, "effort": effort}.items() if v}
+        require_credentials(connection)
+        ctx = run_agent(target, mode=mode, options=opts, progress=_progress, stream=Printer())
+        console.print()
+        print_agent_summary(ctx)
+        verdict = ctx.manifest.gate.verdict if ctx.manifest.gate else "ERROR"
+        raise typer.Exit({"PASS": 0, "CONDITIONAL": 0, "FAIL": 3}.get(verdict, 4))
     print_run_summary(ctx)
     verdict = ctx.manifest.gate.verdict if ctx.manifest.gate else "ERROR"
     raise typer.Exit({"PASS": 0, "CONDITIONAL": 0, "FAIL": 3}.get(verdict, 4))

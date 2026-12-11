@@ -21,7 +21,7 @@ def project_root() -> Path:
 class LLMSettings(BaseModel):
     model: str = "claude-opus-5-5"
     effort: str = "high"
-    max_tokens: int = 16000
+    max_tokens: int = 64000
     fallbacks: str | None = "default"
     max_turns: int = 80
     report_language: str = "vi"

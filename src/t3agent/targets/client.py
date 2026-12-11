@@ -161,9 +161,15 @@ def _ssl_verify(profile: TargetProfile) -> bool | ssl.SSLContext:
 class AuthManager:
     """Credentials for one target, shared by every client and thread of a run."""
 
-    def __init__(self, profile: TargetProfile, transport: httpx.BaseTransport | None = None):
+    def __init__(self, profile: TargetProfile, transport: httpx.BaseTransport | None = None, *, identity_id: str = ""):
         self.profile = profile
-        self.spec = profile.service.auth
+        if identity_id:
+            identity = next((i for i in profile.service.identities if i.id == identity_id), None)
+            if identity is None:
+                raise ValueError(f"identity '{identity_id}' is not configured for target '{profile.id}'")
+            self.spec = identity.auth
+        else:
+            self.spec = profile.service.auth
         self.transport = transport
         self.lock = threading.Lock()
         self.token: str | None = None
@@ -254,23 +260,33 @@ class AuthManager:
         return h, ck, q
 
 
-def get_auth(profile: TargetProfile, transport: httpx.BaseTransport | None = None) -> AuthManager | None:
-    sp = profile.service.auth if profile.service else None
+def get_auth(profile: TargetProfile, transport: httpx.BaseTransport | None = None, *, identity_id: str = "") -> AuthManager | None:
+    if not profile.service:
+        return None
+    if identity_id:
+        identity = next((i for i in profile.service.identities if i.id == identity_id), None)
+        if identity is None:
+            raise ValueError(f"identity '{identity_id}' is not configured for target '{profile.id}'")
+        sp = identity.auth
+    else:
+        sp = profile.service.auth
     if not sp or sp.type == "none":
         return None
     with _LOCK:
-        a = _AUTH.get(profile.id)
+        auth_key = f"{profile.id}:{identity_id or 'default'}"
+        a = _AUTH.get(auth_key)
         if a is None:
-            a = _AUTH[profile.id] = AuthManager(profile, transport)
+            a = _AUTH[auth_key] = AuthManager(profile, transport, identity_id=identity_id)
         return a
 
 
 class ProductClient:
-    def __init__(self, profile: TargetProfile, *, fresh: bool = False, timeout: float | None = None, transport: httpx.BaseTransport | None = None, use_auth: bool = True):
+    def __init__(self, profile: TargetProfile, *, fresh: bool = False, timeout: float | None = None, transport: httpx.BaseTransport | None = None, use_auth: bool = True, identity_id: str = ""):
         if not profile.service:
             raise ValueError(f"target {profile.id} has no service")
         self.profile = profile
         self.svc = profile.service
+        self.identity_id = identity_id
         self.base_url = self.svc.base_url.rstrip("/")
         headers = render(self.svc.headers, {})
         limits = httpx.Limits()
@@ -278,7 +294,7 @@ class ProductClient:
             headers["Connection"] = "close"
             limits = httpx.Limits(max_keepalive_connections=0)
         self.client = httpx.Client(base_url=self.base_url, headers=headers, timeout=timeout or self.svc.timeout_s, verify=_ssl_verify(profile), transport=transport, limits=limits)
-        self.auth = get_auth(profile, transport) if use_auth else None
+        self.auth = get_auth(profile, transport, identity_id=identity_id) if use_auth else None
         self.limiter = None
         if self.svc.rate_limit_rps:
             with _LOCK:

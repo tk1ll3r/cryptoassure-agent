@@ -1,0 +1,34 @@
+name: Bug Report
+description: Report a bug in CryptoAssure Agent, Harness, Providers, or Studio Web
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - CryptoAssure Studio (Web UI/SSE)
+        - Agent Harness & Compaction
+        - Multi-Provider / Account CLI MCP
+        - Static / Dynamic Detectors & Provers
+        - PolicyGuard / CR-06 Redactor / EvidenceStore
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Concise description of the bug and how to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command / Run ID / Logs
+      render: shell
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "e.g. Ubuntu 24.04, Python 3.12, claude-account / gpt-account"

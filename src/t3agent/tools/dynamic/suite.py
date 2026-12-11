@@ -935,3 +935,9 @@ def select_tests(tests: list[str] | None, profile: TargetProfile | None = None) 
             raise KeyError(f"unknown dynamic test {t}")
         out.append(t)
     return [t for t in order if t in out]
+
+
+# Optional test packs register into TESTS and extend ORDER (DPoP is a pack, not engine logic).
+from t3agent.tools.dynamic import dpop as _dpop  # noqa: E402,F401
+
+ORDER.extend(t for t in _dpop.DPOP_ORDER if t not in ORDER)

@@ -174,6 +174,7 @@ def _attach_optional() -> None:
         "t3agent.lab.cli",
         "t3agent.data.cli",
         "t3agent.agent.cli",
+        "t3agent.agent.llm_cli",
         "t3agent.eval.cli",
         "t3agent.web.cli",
         "t3agent.tools.telemetry.cli",

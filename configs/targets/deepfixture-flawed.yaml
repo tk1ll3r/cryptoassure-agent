@@ -1,0 +1,89 @@
+id: deepfixture-flawed
+name: Deep discovery fixture (flawed)
+description: Local-only stateful API fixture with seeded authorization, DPoP, nonce, JWT, CORS and race defects.
+kind: service
+authorized: true
+owner: NT219 Topic 03 lab
+environment: lab
+tags: [fixture, deep-discovery, localhost]
+engagement:
+  authorization_ref: local fixture owned by this project
+  owner_contact: NT219 Topic 03 team
+  scope_hosts: [127.0.0.1, localhost]
+  scope_paths: ["/api/*", "/oauth/token", "/healthz"]
+  test_accounts: [alice, bob, admin]
+assurance:
+  required: []
+ground_truth: lab/deepfixture/ground_truth.yaml
+service:
+  base_url: http://127.0.0.1:8092
+  verify_tls: false
+  rate_limit_rps: 10
+  max_concurrency: 8
+  retry_429: 0
+  health_path: /healthz
+  auth:
+    type: login
+    login:
+      method: POST
+      path: /api/login
+      body: {username: "${DEEPFIXTURE_A_USER}", password: "${DEEPFIXTURE_A_PASS}"}
+      token: {from: json, path: access_token}
+      use_as: {header: Authorization, format: "Bearer {token}"}
+  identities:
+    - id: alice
+      role: user
+      auth:
+        type: login
+        login:
+          method: POST
+          path: /api/login
+          body: {username: "${DEEPFIXTURE_A_USER}", password: "${DEEPFIXTURE_A_PASS}"}
+          token: {from: json, path: access_token}
+          use_as: {header: Authorization, format: "Bearer {token}"}
+    - id: bob
+      role: user
+      auth:
+        type: login
+        login:
+          method: POST
+          path: /api/login
+          body: {username: "${DEEPFIXTURE_B_USER}", password: "${DEEPFIXTURE_B_PASS}"}
+          token: {from: json, path: access_token}
+          use_as: {header: Authorization, format: "Bearer {token}"}
+    - id: admin
+      role: admin
+      auth:
+        type: login
+        login:
+          method: POST
+          path: /api/login
+          body: {username: "${DEEPFIXTURE_ADMIN_USER}", password: "${DEEPFIXTURE_ADMIN_PASS}"}
+          token: {from: json, path: access_token}
+          use_as: {header: Authorization, format: "Bearer {token}"}
+  crypto_api:
+    encrypt:
+      method: POST
+      path: /api/crypto/encrypt
+      body: {key_id: "{key_id}", plaintext_b64: "{plaintext_b64}", aad_b64: "{aad_b64}"}
+      response: {nonce: nonce, ciphertext: ciphertext}
+    decrypt:
+      method: POST
+      path: /api/crypto/decrypt
+      body: {key_id: "{key_id}", nonce_b64: "{nonce_b64}", ciphertext_b64: "{ciphertext_b64}", aad_b64: "{aad_b64}"}
+      response: {plaintext: plaintext_b64}
+    default_key_id: key-alice-1
+    aead: AES-256-GCM
+    nonce_len: 12
+  jwt:
+    protected: {method: GET, path: /api/me, auth: false}
+    token_in: {header: Authorization, format: "Bearer {token}"}
+    valid_if_status: [200]
+  dpop:
+    protected: {method: GET, path: /api/dpop/resource, auth: false}
+    token_url: /oauth/token
+    client_id_env: DEEPFIXTURE_CLIENT_ID
+    client_secret_env: DEEPFIXTURE_CLIENT_SECRET
+    token_in: {header: Authorization, format: "Bearer {token}"}
+    proof_header: DPoP
+    valid_if_status: [200]

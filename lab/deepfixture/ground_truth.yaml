@@ -1,0 +1,38 @@
+fixture: deepfixture
+safe_only_localhost: true
+expected_flaws:
+  flawed:
+    - id: object_level_authorization
+      weakness: idor
+      cwe: CWE-639
+      endpoint: GET /api/keys/{id}
+      impact_proof: bob reads alice-owned key metadata and decrypts alice's known test ciphertext
+    - id: missing_admin_check
+      weakness: missing_admin_authorization
+      cwe: CWE-862
+      endpoint: POST /api/admin/keys/{id}/rotate
+    - id: dpop_replay
+      weakness: dpop_replay
+      cwe: CWE-294
+      endpoint: GET /api/dpop/resource
+      oracle: same valid proof and jti succeeds twice
+    - id: nonce_reuse
+      weakness: nonce_reuse
+      cwe: CWE-323
+      endpoint: POST /api/crypto/encrypt
+      oracle: same key returns the same 96-bit nonce across independent encryptions
+    - id: jwt_weak_secret
+      weakness: jwt_weak_secret
+      cwe: CWE-347
+      secret: deepfixture-weak-secret
+    - id: cors_credentials
+      weakness: cors_credentials
+      cwe: CWE-942
+      oracle: arbitrary Origin receives matching allow-origin and allow-credentials=true
+    - id: quota_race
+      weakness: race_condition
+      cwe: CWE-362
+      endpoint: POST /api/quota/consume
+      oracle: concurrent requests can both consume a single-use quota
+  secure:
+    - no_expected_flaws

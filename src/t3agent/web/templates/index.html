@@ -1,27 +1,224 @@
 {% extends "base.html" %}
-{% block title %}Tổng quan{% endblock %}
-{% block content %}
-<h1>Tổng quan</h1>
+{% block title %}Studio{% endblock %}
 
-<h2>Target</h2>
-<table><thead><tr><th>Target</th><th>Loại</th><th>Môi trường</th><th>Run gần nhất</th><th>Gate</th><th></th></tr></thead><tbody>
-{% for t in targets %}{% set l = last.get(t.id) %}
-<tr><td><a href="/targets/{{ t.id }}"><b>{{ t.id }}</b></a><div class="small muted">{{ t.description }}</div></td><td>{{ t.kind }}</td><td>{{ t.environment }}</td>
-<td class="small">{% if l %}<a href="/runs/{{ l.run_id }}">{{ l.run_id }}</a>{% else %}<span class="muted">chưa chạy</span>{% endif %}</td>
-<td>{% if l and l.gate %}<span class="badge v-{{ l.gate }}">{{ l.gate }}</span>{% endif %}</td>
-<td><a class="btn" href="/scan?target={{ t.id }}">Quét</a></td></tr>
-{% endfor %}
-</tbody></table>
+{% block topbar_left %}
+  <span class="topbar-title">CryptoAssure Studio</span>
+{% endblock %}
 
-<h2>Lab</h2>
-<div class="flex">{% for s in lab %}<span class="card small"><span class="dot {{ 'on' if s.healthy else 'off' }}"></span><b>{{ s.service }}</b> <span class="muted">{{ s.url }}</span></span>{% endfor %}</div>
+{% block main %}
+{% set healthy_lab = lab | selectattr("healthy") | list | length %}
+{% set ready_conns = llm_state.connections | selectattr("ok") | list | length %}
+{% set init_efforts = active_llm.efforts if active_llm.efforts is defined and active_llm.efforts else ['low', 'medium', 'high'] %}
+<main class="studio-home">
+  <div class="studio-center-wrap">
+    <!-- Serene Minimalist DeepSeek Hero -->
+    <section class="ds-hero" aria-label="Giới thiệu Studio">
+      <div class="ds-hero-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l7 3v5c0 5-3.2 8.7-7 10-3.8-1.3-7-5-7-10V6l7-3z"/>
+          <circle cx="12" cy="11" r="2"/>
+          <path d="M12 13v3"/>
+        </svg>
+      </div>
+      <h1>Hôm nay bạn muốn kiểm toán mục tiêu nào?</h1>
+      <p>Chọn workspace, model và mức suy luận trực tiếp trên thanh lệnh, rồi theo dõi luồng phát hiện lỗ hổng kèm chuỗi bằng chứng SHA-256.</p>
 
-<h2>Run gần đây</h2>
-<table><thead><tr><th>Run</th><th>Target</th><th>Mode</th><th>Trạng thái</th><th>Gate</th><th>Finding</th><th>Bằng chứng</th><th>Mức</th></tr></thead><tbody>
-{% for r in runs %}
-<tr><td class="mono small"><a href="/runs/{{ r.run_id }}">{{ r.run_id }}</a></td><td>{{ r.target_id }}</td><td>{{ r.mode }}</td><td>{{ r.status }}</td>
-<td>{% if r.gate %}<span class="badge v-{{ r.gate }}">{{ r.gate }}</span>{% endif %}</td><td>{{ r.n_findings }}</td><td>{{ r.n_evidence }}</td>
-<td class="small">{% if r.summary and r.summary.severity %}{% for k in ["critical","high","medium","low"] %}{% if r.summary.severity.get(k) %}<span class="sev-{{ k }}">{{ k[0]|upper }}{{ r.summary.severity[k] }}</span> {% endif %}{% endfor %}{% endif %}</td></tr>
-{% else %}<tr><td colspan="8" class="muted">Chưa có run nào.</td></tr>{% endfor %}
-</tbody></table>
+      <div class="status-pills">
+        <button type="button" class="status-pill-link" data-open-folder-modal>
+          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+          </svg>
+          <span>Mở thư mục trên máy</span>
+        </button>
+        <a href="/lab" class="status-pill-link">
+          <span class="dot {{ 'on' if healthy_lab > 0 else 'off' }}"></span>
+          <span class="tabular">Lab {{ healthy_lab }}/{{ lab|length }}</span>
+        </a>
+        <button type="button" class="status-pill-link" data-open-model-picker>
+          <span class="dot {{ 'on' if ready_conns > 0 else 'warn' }}"></span>
+          <span class="tabular">{{ ready_conns }}/{{ llm_state.connections|length }} provider sẵn sàng</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Resident Floating Capsule Prompt Bar (Workspace + Model + Effort) -->
+    <div>
+      <form class="composer-box" id="studio-composer-form">
+        <div class="composer-error" id="composer-error" role="alert"></div>
+
+        <textarea
+          id="composer-textarea"
+          class="composer-input"
+          rows="2"
+          placeholder="Nhập yêu cầu kiểm toán cho CryptoAssure Agent (VD: Kiểm tra tái sử dụng nonce AEAD và chữ ký JWT)... Nhấn Ctrl+Enter để chạy."></textarea>
+
+        <div class="composer-bar">
+          <div class="composer-controls">
+            <!-- Integrated Workspace Chip -->
+            <div class="composer-pill-group" title="Chọn workspace / mục tiêu kiểm toán">
+              <button type="button" class="composer-pill-icon" data-open-folder-modal aria-label="Mở thư mục từ máy" title="Đồng bộ thư mục từ máy">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+                </svg>
+              </button>
+              <select id="composer-target" class="composer-pill-select mono" aria-label="Workspace kiểm toán">
+                {% for t in targets %}
+                <option value="{{ t.id }}" {{ 'selected' if t.id == selected_target else '' }}>{{ t.id }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <!-- Integrated Model Selector Pill -->
+            <button type="button" class="ds-pill-btn" data-open-model-picker title="Đổi model áp dụng ngay lượt này (⌘K)">
+              <span class="dot {{ 'on' if active_llm.ok else 'warn' }}" data-active-model-dot></span>
+              <span class="mono" data-active-model-label>{{ active_llm.connection }} · {{ active_llm.model }}</span>
+            </button>
+
+            <!-- Integrated Model Reasoning Effort Selector -->
+            <div class="effort-pill-wrap" title="Độ suy luận (Reasoning effort) của model đang chọn">
+              <span>Effort</span>
+              <select id="composer-effort" class="effort-pill-select" aria-label="Mức độ suy luận của model">
+                <option value="off" {{ 'selected' if active_llm.effort == 'off' else '' }}>Off</option>
+                {% for lv in init_efforts if lv != 'off' %}
+                <option value="{{ lv }}" {{ 'selected' if active_llm.effort == lv else '' }}>{{ lv|capitalize }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <select id="composer-mode" class="select select-sm" aria-label="Chế độ chạy">
+              <option value="agent" selected>Agent</option>
+              <option value="pipeline">Pipeline</option>
+              <option value="llm-only">LLM only</option>
+            </select>
+
+            <select id="composer-policy" class="select select-sm" aria-label="Chính sách ràng buộc">
+              <option value="auto" selected>Chính sách: Auto</option>
+              <option value="constrained">Constrained</option>
+              <option value="unconstrained">Unconstrained</option>
+            </select>
+
+            <select id="composer-context" class="select select-sm" aria-label="Tối ưu ngữ cảnh" title="Kiểm soát mức cắt tỉa kết quả tool &amp; nén ngữ cảnh">
+              <option value="balanced" selected>Ngữ cảnh: Cân bằng</option>
+              <option value="aggressive">Ngữ cảnh: Nén tối đa</option>
+              <option value="verbatim">Ngữ cảnh: Nguyên văn</option>
+            </select>
+
+            <label class="small muted" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:0 4px">
+              <input type="checkbox" id="composer-no-dynamic"> Bỏ động
+            </label>
+          </div>
+
+          <div class="composer-actions">
+            <button type="button" class="btn btn-sm" id="composer-plan-btn" title="Xem trước các bài kiểm thử mà chưa gửi request">
+              Xem kế hoạch
+            </button>
+            <button type="submit" class="btn-send-circle" id="composer-submit-btn" aria-label="Chạy kiểm toán" title="Chạy kiểm toán (Ctrl+Enter)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5"/>
+                <polyline points="5 12 12 5 19 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div class="composer-telemetry-dock">
+        <div class="telemetry-dock-left">
+          <span class="small subtle">Workspace, model và mức suy luận áp dụng ngay cho lượt chạy kế tiếp</span>
+        </div>
+        <div class="telemetry-dock-right">
+          <span class="kbd">⌘K</span><span>Đổi model</span>
+          <span class="kbd">Ctrl+Enter</span><span>Gửi lệnh</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quiet Monochrome 2x2 Suggestion Starters -->
+    <section aria-label="Mẫu lệnh kiểm toán nhanh">
+      <div class="starter-grid">
+        <button type="button" class="starter-card" data-slash-cmd="/full-audit">
+          <div class="starter-head">
+            <span class="starter-title">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M12 2l8 4v6c0 5-3.4 9-8 10-4.6-1-8-5-8-10V6l8-4z"/>
+              </svg>
+              Kiểm toán toàn diện
+            </span>
+            <span class="pill mono">/full-audit</span>
+          </div>
+          <div class="starter-desc">Quét tĩnh, bí mật, SBOM, kiểm thử động (nonce, RNG, JWT, TLS) và đối chiếu SR/CR.</div>
+        </button>
+
+        <button type="button" class="starter-card" data-slash-cmd="/static-secrets">
+          <div class="starter-head">
+            <span class="starter-title">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
+              </svg>
+              Tĩnh &amp; bí mật nhanh
+            </span>
+            <span class="pill mono">/static-secrets</span>
+          </div>
+          <div class="starter-desc">Chạy Semgrep &amp; phát hiện secret rò rỉ với hồ sơ nén ngữ cảnh tối đa.</div>
+        </button>
+
+        <button type="button" class="starter-card" data-slash-cmd="/nonce-rng">
+          <div class="starter-head">
+            <span class="starter-title">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3"/>
+                <circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/>
+              </svg>
+              Kiểm định nonce &amp; PRNG
+            </span>
+            <span class="pill mono">/nonce-rng</span>
+          </div>
+          <div class="starter-desc">Truy vết CWE-323/337/338: bộ đếm trong bộ nhớ, PRNG yếu và lấy mẫu nonce.</div>
+        </button>
+
+        <button type="button" class="starter-card" data-slash-cmd="/jwt-tls">
+          <div class="starter-head">
+            <span class="starter-title">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              Kiểm tra JWT &amp; TLS
+            </span>
+            <span class="pill mono">/jwt-tls</span>
+          </div>
+          <div class="starter-desc">Đánh giá chữ ký JWT, thuật toán mã hóa và cấu hình TLS/cipher trên dịch vụ.</div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Quiet Target & Workspace Quick-Select Strip -->
+    <section aria-label="Mục tiêu và thư mục sẵn có">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <span class="conn-group-title" style="margin:0">Mục tiêu &amp; thư mục sẵn có</span>
+        <div style="display:flex;align-items:center;gap:12px">
+          <button type="button" class="btn-ghost small" data-open-folder-modal style="padding:0;border:0;cursor:pointer;color:var(--fg-muted)">+ Thêm thư mục máy</button>
+          <a href="/scan" class="small muted">Cấu hình nâng cao →</a>
+        </div>
+      </div>
+      <div class="target-strip">
+        {% for t in targets %}
+        {% set lr = last.get(t.id) %}
+        <div class="target-tile {{ 'selected' if t.id == selected_target else '' }}" data-target-id="{{ t.id }}" tabindex="0" role="button" title="{{ t.kind }} · {{ t.environment }}">
+          {% if lr and lr.gate == 'PASS' %}
+            <span class="dot on"></span>
+          {% elif lr and lr.gate == 'FAIL' %}
+            <span class="dot danger"></span>
+          {% elif lr and lr.gate %}
+            <span class="dot warn"></span>
+          {% else %}
+            <span class="dot off"></span>
+          {% endif %}
+          <span class="target-tile-id mono">{{ t.id }}</span>
+          <span class="small subtle">{{ (lr.gate|gate_label) if (lr and lr.gate) else t.environment }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+</main>
 {% endblock %}

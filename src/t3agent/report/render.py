@@ -1,6 +1,8 @@
 """Render a run into Markdown + HTML reports (reports/<run_id>.{md,html})."""
 from __future__ import annotations
 
+from collections import Counter
+
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +62,8 @@ def _ctx(run_id: str) -> dict[str, Any]:
         "vulnintel": r.get("vulnintel"),
         "hunt": r.get("hunt"),
         "retest": r.get("retest"),
+        "agent": r.get("agent"),
+        "agent_tools": sorted(Counter((r.get("agent") or {}).get("tool_calls", [])).items(), key=lambda kv: -kv[1]),
     }
 
 

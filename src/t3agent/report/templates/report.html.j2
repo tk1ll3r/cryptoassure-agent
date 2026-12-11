@@ -38,6 +38,25 @@
 </tbody></table>
 {% endif %}
 
+{% if agent %}
+<h2>Agent LLM <span class="small muted">{{ agent.llm.provider }} · {{ agent.llm.api_model }} · effort {{ agent.llm.effort }}</span></h2>
+<table class="small"><tbody>
+<tr><th>Số lượt, lý do dừng</th><td>{{ agent.turns }}, {{ agent.stop }}</td></tr>
+<tr><th>Token</th><td>vào {{ agent.usage.input_tokens }} (+{{ agent.usage.cache_read_input_tokens }} đọc cache, {{ agent.usage.cache_write_tokens }} ghi cache), ra {{ agent.usage.output_tokens }}, tỉ lệ đọc cache {{ agent.usage.cache_hit_ratio }}</td></tr>
+<tr><th>Chi phí (giá niêm yết)</th><td>${{ agent.usage.cost_usd }}{% if not agent.usage.cost_complete %} (có model ngoài bảng giá){% endif %}</td></tr>
+<tr><th>Agent khuyến nghị / gate</th><td><b>{{ agent.recommendation_vs_gate.agent or "không nộp báo cáo" }}</b> / <b>{{ agent.recommendation_vs_gate.gate }}</b></td></tr>
+<tr><th>Tool đã gọi</th><td class="mono">{% for n, c in agent_tools %}{{ n }}×{{ c }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>
+<tr><th>Fallback</th><td>{{ agent.llm.fallback }}</td></tr>
+</tbody></table>
+{% if agent.report %}
+<p>{{ agent.report.summary }}</p>
+{% if agent.report.key_risks %}<p class="small"><b>Rủi ro chính</b></p><ul class="small">{% for x in agent.report.key_risks %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+{% if agent.report.coverage_notes %}<p class="small"><b>Độ phủ:</b> {{ agent.report.coverage_notes }}</p>{% endif %}
+{% if agent.report.next_steps %}<p class="small"><b>Bước tiếp theo</b></p><ul class="small">{% for x in agent.report.next_steps %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+{% endif %}
+<p class="small muted">Transcript: evidence/{{ m.run_id }}/transcript.json (mỗi lượt cũng là bản ghi llm_turn trong chuỗi bằng chứng)</p>
+{% endif %}
+
 <h2>Finding</h2>
 <table><thead><tr><th>ID</th><th>Mức</th><th>Tin cậy</th><th>CWE</th><th>Finding</th><th>Vị trí</th><th>Ngữ cảnh</th></tr></thead><tbody>
 {% for f in findings %}

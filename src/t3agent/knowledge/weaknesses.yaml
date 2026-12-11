@@ -42,3 +42,20 @@ weaknesses:
   vulnerable_dependency: {cwe: CWE-1395, alt: [CWE-1104], track: B, severity: high, remediation: R-DEP-001, req: [SR-05, CR-07], name: "Dependency version affected by a known CVE"}
   aead_integrity:     {cwe: CWE-354, alt: [CWE-347, CWE-353], track: B, severity: critical, remediation: R-ALG-006, req: [SR-04], name: "Tampered ciphertext / tag accepted"}
   aead_kat_mismatch:  {cwe: CWE-327, alt: [CWE-1240], track: B, severity: critical, remediation: R-ALG-006, req: [SR-04], name: "AEAD known-answer test mismatch"}
+  dpop_no_proof:      {cwe: CWE-306, alt: [CWE-287, CWE-345], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP-bound token accepted without a proof"}
+  dpop_replay:        {cwe: CWE-294, alt: [CWE-345, CWE-347], track: B, severity: high, remediation: R-DPOP-002, req: [SR-04, SR-02], name: "DPoP proof replay accepted"}
+  dpop_ath_missing:   {cwe: CWE-294, alt: [CWE-345], track: B, severity: medium, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof not bound to the access token (ath)"}
+  dpop_htm_mismatch:  {cwe: CWE-863, alt: [CWE-345, CWE-347], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof accepted for another HTTP method"}
+  dpop_htu_mismatch:  {cwe: CWE-863, alt: [CWE-345, CWE-347], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof accepted for another URI"}
+  dpop_iat_skew:      {cwe: CWE-613, alt: [CWE-345], track: B, severity: medium, remediation: R-DPOP-002, req: [SR-02, SR-04], name: "Stale DPoP proof accepted"}
+  dpop_jti_missing:   {cwe: CWE-294, alt: [CWE-345], track: B, severity: medium, remediation: R-DPOP-002, req: [SR-04, SR-02], name: "DPoP proof without jti accepted"}
+  dpop_alg_none:      {cwe: CWE-347, alt: [CWE-345], track: B, severity: critical, remediation: R-DPOP-001, req: [SR-04], name: "Unsigned DPoP proof accepted"}
+  dpop_typ_confusion: {cwe: CWE-347, alt: [CWE-436], track: B, severity: medium, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof with a non-DPoP typ accepted"}
+  dpop_jwk_mismatch:  {cwe: CWE-347, alt: [CWE-345], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP jwk header not matched to the signing key"}
+  dpop_token_binding: {cwe: CWE-863, alt: [CWE-347, CWE-294], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP token used with a proof from another key"}
+  idor:               {cwe: CWE-639, alt: [CWE-862, CWE-863], track: B, severity: high, remediation: R-AUTHZ-001, req: [SR-04, CR-05], name: "Object-level authorization bypass (IDOR/BOLA)"}
+  missing_admin_authorization: {cwe: CWE-862, alt: [CWE-863], track: B, severity: high, remediation: R-AUTHZ-001, req: [SR-04, CR-05], name: "Missing role authorization check"}
+  jwt_weak_secret:    {cwe: CWE-347, alt: [CWE-321, CWE-798], track: B, severity: critical, remediation: R-JWT-001, req: [SR-04, CR-05], name: "JWT signed with a guessable or exposed secret"}
+  cors_credentials:   {cwe: CWE-942, alt: [CWE-346], track: B, severity: high, remediation: R-AUTHZ-001, req: [SR-04], name: "Credentialed CORS trusts an untrusted origin"}
+  race_condition:     {cwe: CWE-362, alt: [CWE-662], track: B, severity: high, remediation: R-AUTHZ-001, req: [SR-04], name: "Concurrent requests bypass a state or quota invariant"}
+  dpop_nonce_reuse:   {cwe: CWE-294, alt: [CWE-323], track: B, severity: medium, remediation: R-DPOP-002, req: [SR-04, SR-02], name: "DPoP server nonce can be reused across proof challenges"}

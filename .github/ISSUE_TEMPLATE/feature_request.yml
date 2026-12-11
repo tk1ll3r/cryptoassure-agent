@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new cryptographic prover, detector, provider, or Studio UX capability
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: What security assurance or workflow gap does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: High-level design, expected evidence format, or UI/CLI ergonomics.
+    validations:
+      required: true

@@ -1,0 +1,32 @@
+# Target profile drafted by `t3 targets init`. Review every TODO before the first scan.
+# Then: ./t3 targets check <id>   ./t3 scan -t <id> --plan   ./t3 scan -t <id> --level passive|active
+#
+# - service.lifecycle.restart: the command that restarts the service in staging (needed only for --level full --allow-state-change)
+id: 9try-live
+name: 9try.gnouht.space (live black-box)
+description: Live-service black-box assessment of the public domain; no local source code is used
+kind: service
+authorized: true
+environment: production
+engagement:
+  authorization_ref: operator request in chat, 2026-12-11
+  owner_contact: operator
+  scope_hosts:
+  - 9try.gnouht.space
+  window:
+    start: '2026-12-11T00:00:00Z'
+    end: '2026-12-11T23:59:59Z'
+  test_accounts: []
+service:
+  base_url: https://9try.gnouht.space
+  verify_tls: true
+  rate_limit_rps: 2
+  health_path: /
+  tls:
+    host: 9try.gnouht.space
+    port: 443
+    server_name: 9try.gnouht.space
+  lifecycle:
+    restart: null
+assurance:
+  required: []

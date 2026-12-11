@@ -55,6 +55,8 @@ def capabilities(profile: TargetProfile) -> set[str]:
             caps.add("expired_token")
     if api and api.token_issue is not None:
         caps.add("expired_token")  # the lab issuer accepts a ttl
+    if svc.dpop and svc.dpop.protected is not None:
+        caps.add("dpop")
     if svc.samplers:
         caps.add("samplers")
     if svc.log_files or svc.log_command:

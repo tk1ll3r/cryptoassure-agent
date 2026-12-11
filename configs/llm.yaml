@@ -1,0 +1,19 @@
+# LLM connections for CryptoAssure Agent. Managed with `t3 llm connect / use / disconnect`.
+# No secrets are ever stored here: account-login providers delegate auth to their official CLIs
+# (`claude auth login`, `codex login`, `gemini`), and API providers store only env-var NAMES.
+connections:
+  claude-account:
+    provider: claude-account
+    model: sonnet
+  gpt-account:
+    provider: gpt-account
+    model: auto
+  gemini-account:
+    provider: gemini-account
+    model: gemini-2.5-pro
+  anthropic:
+    provider: anthropic
+default:
+  connection: claude-account
+  model: sonnet
+  effort: high

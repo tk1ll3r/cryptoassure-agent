@@ -67,7 +67,15 @@ class RunIndex:
     def get(self, run_id: str) -> dict[str, Any] | None:
         with self._conn() as c:
             r = c.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
-        return dict(r) if r else None
+        if not r:
+            return None
+        row = dict(r)
+        if row.get("summary") and isinstance(row["summary"], str):
+            try:
+                row["summary"] = json.loads(row["summary"])
+            except Exception:
+                pass
+        return row
 
 
 ProgressFn = Callable[[dict[str, Any]], None]
@@ -190,7 +198,7 @@ def load_run(run_id: str, settings: Settings | None = None) -> dict[str, Any]:
     out["evidence"] = [r.model_dump() for r in EvidenceStore(d, run_id).records()]
     prog = d / "progress.jsonl"
     out["progress"] = [json.loads(x) for x in prog.read_text(encoding="utf-8").splitlines() if x.strip()] if prog.exists() else []
-    for extra in ("transcript.json", "hunt.json", "remediation.json", "sbom.json", "dynamic.json", "coverage.json", "vulnintel.json", "retest.json"):
+    for extra in ("transcript.json", "hunt.json", "remediation.json", "sbom.json", "dynamic.json", "coverage.json", "vulnintel.json", "retest.json", "agent.json"):
         p = d / extra
         if p.exists():
             out[extra.split(".")[0]] = read_json(p)
