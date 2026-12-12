@@ -80,6 +80,17 @@ def make(script, provider="anthropic", model="claude-opus-5-5"):
     return LLM(Connection("t", provider), model, effort="high", client=client), client
 
 
+def test_run_agent_preserves_explicit_no_state_change(env, monkeypatch):
+    seen = {}
+    monkeypatch.setattr("t3agent.agent.discovery.bootstrap_discovery",
+                        lambda ctx, prof, options: seen.update(options) or {})
+    llm, _ = make(lambda n, kw: msg([tu(1, "submit_report", {
+        "summary": "scope test", "verdict_recommendation": "CONDITIONAL"})]))
+    run_agent("deepfixture-flawed", options={"allow_state_change": False, "coverage_advisory": False,
+                                             "no_report": True, "llm": {"max_turns": 1}}, llm=llm)
+    assert seen["allow_state_change"] is False
+
+
 def test_full_run(env):
     seen = {}
 
@@ -105,7 +116,7 @@ def test_full_run(env):
         raise AssertionError("no more turns expected")
 
     llm, client = make(script)
-    ctx = run_agent(TARGET, options={"no_report": True, "no_dynamic": True}, llm=llm)
+    ctx = run_agent(TARGET, options={"no_report": True, "no_dynamic": True, "coverage_advisory": False}, llm=llm)
 
     kw = client.calls[0]
     assert kw["model"] == "claude-opus-5-5" and kw["thinking"] == {"type": "adaptive", "display": "summarized"}
@@ -181,7 +192,7 @@ def test_report_has_agent_section(env):
         raise AssertionError
 
     llm, _ = make(script)
-    ctx = run_agent(TARGET, options={"no_report": True}, llm=llm)
+    ctx = run_agent(TARGET, options={"no_report": True, "coverage_advisory": False}, llm=llm)
     c = _ctx(ctx.run_id)
     md = _env().get_template("report.md.j2").render(**c)
     html = _env().get_template("report.html.j2").render(**c)

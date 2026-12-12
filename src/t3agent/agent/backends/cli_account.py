@@ -27,6 +27,7 @@ from t3agent.agent.protocol import EventFn
 from t3agent.agent.providers import Connection
 from t3agent.core.models import Finding
 from t3agent.core.runs import RunContext
+from t3agent.targets.safety import resolve_operation_mode
 
 
 def _python_exe() -> str:
@@ -103,6 +104,8 @@ def build_cli_invocation(
                             "T3_EVIDENCE_DIR": env["T3_EVIDENCE_DIR"],
                             "T3_ROOT": env["T3_ROOT"],
                             "PYTHONPATH": env["PYTHONPATH"],
+                            "PATH": env.get("PATH", ""),
+                            "HOME": env.get("HOME", ""),
                         },
                     }
                 }
@@ -127,7 +130,7 @@ def build_cli_invocation(
             cmd += ["--effort", effort]
         return cmd, user_prompt, work_dir, env
 
-    if conn.provider == "gpt-account":
+    if conn.provider in ("gpt-account", "codex-account"):
         empty_cwd = work_dir / "sandbox"
         empty_cwd.mkdir(parents=True, exist_ok=True)
         full_prompt = (
@@ -136,6 +139,26 @@ def build_cli_invocation(
             "record findings, and call `submit_report`. Do NOT run local shell commands.\n\n"
             f"{user_prompt}"
         )
+        mcp_env_pairs = [
+            f"PYTHONPATH={_toml_str(env['PYTHONPATH'])}",
+            f"T3_ROOT={_toml_str(env['T3_ROOT'])}",
+            f"T3_EVIDENCE_DIR={_toml_str(env['T3_EVIDENCE_DIR'])}",
+            f"PATH={_toml_str(env.get('PATH', ''))}",
+            f"HOME={_toml_str(env.get('HOME', ''))}",
+        ]
+        if env.get("DOCKER_HOST"):
+            mcp_env_pairs.append(f"DOCKER_HOST={_toml_str(env['DOCKER_HOST'])}")
+        from t3agent.agent.registry import ToolRegistry
+        from t3agent.harness.mcp_server import LLM_ONLY_TOOLS
+        from t3agent.harness.steering import excluded_tools_for_features
+
+        reg_names = sorted(
+            ToolRegistry(
+                LLM_ONLY_TOOLS if mode == "llm-only" else None,
+                exclude=excluded_tools_for_features(options),
+            ).tools
+        )
+        tools_toml = ",".join(f"{t}={{approval_mode=\"approve\"}}" for t in reg_names)
         cmd = [
             bin_path,
             "exec",
@@ -147,6 +170,8 @@ def build_cli_invocation(
             "-C", str(empty_cwd),
             "-c", f"mcp_servers.t3agent.command={_toml_str(py)}",
             "-c", f"mcp_servers.t3agent.args={_toml_list(mcp_args)}",
+            "-c", f"mcp_servers.t3agent.env={{{','.join(mcp_env_pairs)}}}",
+            "-c", f"mcp_servers.t3agent.tools={{{tools_toml}}}",
             "-c", "mcp_servers.t3agent.startup_timeout_sec=25",
             "-c", "mcp_servers.t3agent.tool_timeout_sec=300",
         ]
@@ -157,6 +182,177 @@ def build_cli_invocation(
             cmd += ["-c", f"model_reasoning_effort={_toml_str(eff_map.get(effort, effort))}"]
         cmd.append("-")  # read prompt from stdin
         return cmd, full_prompt, empty_cwd, env
+
+    if conn.provider == "antigravity-account":
+        agy_ws = work_dir / "agy_ws"
+        (agy_ws / ".agents").mkdir(parents=True, exist_ok=True)
+        (agy_ws / ".agents" / "mcp_config.json").write_text(
+            json.dumps({
+                "mcpServers": {
+                    "t3agent": {
+                        "command": py,
+                        "args": mcp_args,
+                        "env": {
+                            "T3_EVIDENCE_DIR": env["T3_EVIDENCE_DIR"],
+                            "T3_ROOT": env["T3_ROOT"],
+                            "PYTHONPATH": env["PYTHONPATH"],
+                            "PATH": env.get("PATH", ""),
+                            "HOME": env.get("HOME", ""),
+                        },
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        full_prompt = (
+            f"{system_prompt}\n\n"
+            "IMPORTANT: Use ONLY the `t3agent` MCP server tools (`call_mcp_tool` / `t3agent.*`) to inspect target files, "
+            "run scans, execute sandbox PoCs, record findings, and call `submit_report`. Do NOT invoke local shell commands.\n\n"
+            f"{user_prompt}"
+        )
+        cmd = [
+            bin_path,
+            "--output-format", "stream-json",
+            "--sandbox",
+            "--dangerously-skip-permissions",
+            "--disable-slash-commands",
+        ]
+        if model and model not in ("auto", "default"):
+            cmd += ["--model", model]
+        if effort and effort != "off" and not any((model or "").endswith(f"-{lv}") for lv in ("low", "medium", "high", "xhigh", "max")):
+            cmd += ["--effort", effort]
+        cmd += ["-p", full_prompt]
+        return cmd, None, agy_ws, env
+
+    if conn.provider == "cline-account":
+        cline_ws = work_dir / "cline_ws"
+        cline_ws.mkdir(parents=True, exist_ok=True)
+        mcp_cfg = work_dir / "cline_mcp_settings.json"
+        mcp_cfg.write_text(
+            json.dumps({
+                "mcpServers": {
+                    "t3agent": {
+                        "command": py,
+                        "args": mcp_args,
+                        "env": {
+                            "T3_EVIDENCE_DIR": env["T3_EVIDENCE_DIR"],
+                            "T3_ROOT": env["T3_ROOT"],
+                            "PYTHONPATH": env["PYTHONPATH"],
+                            "PATH": env.get("PATH", ""),
+                            "HOME": env.get("HOME", ""),
+                        },
+                        "disabled": False,
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        env["CLINE_MCP_SETTINGS_PATH"] = str(mcp_cfg)
+        full_prompt = (
+            f"{system_prompt}\n\n"
+            "IMPORTANT: Use ONLY the `t3agent` MCP tools to inspect files, run scans/PoCs, record findings, and call `submit_report`.\n\n"
+            f"{user_prompt}"
+        )
+        cmd = [bin_path, "--json", "--auto-approve", "true"]
+        if model and model not in ("auto", "default", "cline-auto"):
+            cmd += ["--model", model]
+        cmd.append(full_prompt)
+        return cmd, None, cline_ws, env
+
+    if conn.provider == "opencode-account":
+        oc_ws = work_dir / "opencode_ws"
+        oc_ws.mkdir(parents=True, exist_ok=True)
+        (oc_ws / "opencode.json").write_text(
+            json.dumps({
+                "$schema": "https://opencode.ai/config.json",
+                "mcp": {
+                    "t3agent": {
+                        "type": "local",
+                        "command": [py, *mcp_args],
+                        "environment": {
+                            "T3_EVIDENCE_DIR": env["T3_EVIDENCE_DIR"],
+                            "T3_ROOT": env["T3_ROOT"],
+                            "PYTHONPATH": env["PYTHONPATH"],
+                        },
+                        "enabled": True,
+                    }
+                },
+            }),
+            encoding="utf-8",
+        )
+        full_prompt = (
+            f"{system_prompt}\n\n"
+            "IMPORTANT: Use ONLY the `t3agent` MCP tools to inspect files, run scans/PoCs, record findings, and call `submit_report`.\n\n"
+            f"{user_prompt}"
+        )
+        cmd = [bin_path, "run", "--format", "json", "--archived", "--auto", "--thinking"]
+        if model and model not in ("auto", "default", "opencode-auto"):
+            cmd += ["-m", model]
+        cmd.append(full_prompt)
+        return cmd, None, oc_ws, env
+
+    if conn.provider == "cursor-account":
+        cur_ws = work_dir / "cursor_ws"
+        (cur_ws / ".cursor").mkdir(parents=True, exist_ok=True)
+        (cur_ws / ".cursor" / "mcp.json").write_text(
+            json.dumps({
+                "mcpServers": {
+                    "t3agent": {
+                        "command": py,
+                        "args": mcp_args,
+                        "env": {
+                            "T3_EVIDENCE_DIR": env["T3_EVIDENCE_DIR"],
+                            "T3_ROOT": env["T3_ROOT"],
+                            "PYTHONPATH": env["PYTHONPATH"],
+                            "PATH": env.get("PATH", ""),
+                            "HOME": env.get("HOME", ""),
+                        },
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        full_prompt = (
+            f"{system_prompt}\n\n"
+            "IMPORTANT: Use ONLY the `t3agent` MCP tools to inspect files, run scans/PoCs, record findings, and call `submit_report`.\n\n"
+            f"{user_prompt}"
+        )
+        cmd = [bin_path, "-p", "--output-format", "stream-json"]
+        if model and model not in ("auto", "default", "cursor-auto"):
+            cmd += ["--model", model]
+        cmd.append(full_prompt)
+        return cmd, None, cur_ws, env
+
+    if conn.provider == "copilot-account":
+        cp_ws = work_dir / "copilot_ws"
+        (cp_ws / ".copilot").mkdir(parents=True, exist_ok=True)
+        (cp_ws / ".copilot" / "mcp-config.json").write_text(
+            json.dumps({
+                "mcpServers": {
+                    "t3agent": {
+                        "command": py,
+                        "args": mcp_args,
+                        "env": {
+                            "T3_EVIDENCE_DIR": env["T3_EVIDENCE_DIR"],
+                            "T3_ROOT": env["T3_ROOT"],
+                            "PYTHONPATH": env["PYTHONPATH"],
+                            "PATH": env.get("PATH", ""),
+                            "HOME": env.get("HOME", ""),
+                        },
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        full_prompt = (
+            f"{system_prompt}\n\n"
+            "IMPORTANT: Use ONLY the `t3agent` MCP tools to inspect files, run scans/PoCs, record findings, and call `submit_report`.\n\n"
+            f"{user_prompt}"
+        )
+        cmd = [bin_path, "-p", full_prompt, "--output-format", "stream-json"]
+        if model and model not in ("auto", "default", "copilot-auto"):
+            cmd += ["--model", model]
+        return cmd, None, cp_ws, env
 
     if conn.provider == "gemini-account":
         gem_ws = work_dir / "gemini_ws"
@@ -238,7 +434,7 @@ def parse_cli_event(provider: str, raw_line: str) -> list[tuple[str, Any]]:
             }))
         return out
 
-    if provider == "gpt-account":
+    if provider in ("gpt-account", "codex-account"):
         if et == "item.completed":
             item = ev.get("item") or {}
             it = item.get("type", "")
@@ -259,6 +455,135 @@ def parse_cli_event(provider: str, raw_line: str) -> list[tuple[str, Any]]:
             }))
         elif et == "error":
             out.append(("cli_error", ev.get("message") or str(ev)))
+        return out
+
+    if provider == "antigravity-account":
+        evt = ev.get("event", "")
+        if evt == "step_update":
+            su = ev.get("step_update") or {}
+            if su.get("thinking_delta") or su.get("thinking"):
+                out.append(("thinking", str(su.get("thinking_delta") or su.get("thinking"))))
+            if su.get("text_delta"):
+                out.append(("text", str(su["text_delta"])))
+            if su.get("state") == "ACTIVE" and (su.get("tool_name") or su.get("step_type") in ("tool_call", "mcp_tool", "call_mcp_tool")):
+                tinfo = su.get("tool_info") or {}
+                params = tinfo.get("parameters") or su.get("tool_input") or su.get("arguments") or {}
+                tname = str(params.get("tool_name") or su.get("tool_name") or tinfo.get("name") or su.get("step_type") or "")
+                targs = params.get("arguments") if isinstance(params.get("arguments"), dict) else params
+                if tname:
+                    out.append(("tool_call", {"name": tname, "args": targs}))
+            u = su.get("usage") or {}
+            if u and (u.get("input_tokens") or u.get("output_tokens")):
+                out.append(("usage_raw", {
+                    "model": "",
+                    "input_tokens": int(u.get("input_tokens") or 0),
+                    "output_tokens": int(u.get("output_tokens") or 0),
+                    "cache_read_input_tokens": int(u.get("cache_read_tokens") or 0),
+                    "cache_write_tokens": 0,
+                }))
+        elif evt == "result":
+            res = ev.get("result") or {}
+            u = res.get("usage") or {}
+            status_val = str(res.get("status") or "").upper()
+            out.append(("result", {
+                "is_error": status_val not in ("", "SUCCESS", "OK"),
+                "text": str(res.get("response") or res.get("error") or ""),
+                "num_turns": int(res.get("num_turns") or 1),
+                "input_tokens": int(u.get("input_tokens") or 0),
+                "output_tokens": int(u.get("output_tokens") or 0),
+                "cache_read_input_tokens": int(u.get("cache_read_tokens") or 0),
+                "cache_write_tokens": 0,
+            }))
+        elif evt == "error" or et == "error":
+            out.append(("cli_error", str(ev.get("message") or (ev.get("error") or ev))))
+        return out
+
+    if provider == "cline-account":
+        if et == "agent_event":
+            inner = ev.get("event") or {}
+            it = inner.get("type", "")
+            if it in ("content_start", "content_update", "content_end"):
+                if inner.get("thinking") or inner.get("reasoning"):
+                    out.append(("thinking", str(inner.get("thinking") or inner.get("reasoning"))))
+                if inner.get("text") or inner.get("delta"):
+                    out.append(("text", str(inner.get("text") or inner.get("delta"))))
+            elif it in ("tool_use", "tool_call"):
+                out.append(("tool_call", {"name": inner.get("name") or inner.get("tool", ""), "args": inner.get("input") or inner.get("arguments") or {}}))
+            elif it == "usage":
+                u = inner.get("usage") or inner
+                out.append(("usage_raw", {
+                    "model": inner.get("model", ""),
+                    "input_tokens": int(u.get("inputTokens") or u.get("input_tokens") or 0),
+                    "output_tokens": int(u.get("outputTokens") or u.get("output_tokens") or 0),
+                    "cache_read_input_tokens": int(u.get("cacheReadTokens") or u.get("cache_read_input_tokens") or 0),
+                    "cache_write_tokens": int(u.get("cacheWriteTokens") or 0),
+                }))
+            elif it == "error":
+                out.append(("cli_error", str(inner.get("message") or inner)))
+        elif et == "run_result":
+            u = ev.get("usage") or {}
+            out.append(("result", {
+                "is_error": str(ev.get("finishReason") or "").lower() in ("error", "failed"),
+                "text": str(ev.get("text") or ""),
+                "num_turns": int(ev.get("iterations") or 1),
+                "input_tokens": int(u.get("inputTokens") or u.get("input_tokens") or 0),
+                "output_tokens": int(u.get("outputTokens") or u.get("output_tokens") or 0),
+                "cache_read_input_tokens": int(u.get("cacheReadTokens") or u.get("cache_read_input_tokens") or 0),
+                "cache_write_tokens": 0,
+            }))
+        elif et in ("error", "run_aborted"):
+            out.append(("cli_error", str(ev.get("message") or ev.get("reason") or ev)))
+        return out
+
+    if provider == "opencode-account":
+        part = ev.get("part") or {}
+        if et == "text" and part.get("text"):
+            out.append(("text", str(part["text"])))
+        elif et == "reasoning" and (part.get("text") or part.get("reasoning")):
+            out.append(("thinking", str(part.get("text") or part.get("reasoning"))))
+        elif et == "tool_use":
+            st = part.get("state") or {}
+            out.append(("tool_call", {"name": part.get("tool") or part.get("name", ""), "args": st.get("input") or part.get("input") or {}}))
+        elif et == "step_finish":
+            toks = part.get("tokens") or {}
+            cache = toks.get("cache") or {}
+            out.append(("usage_raw", {
+                "model": "",
+                "input_tokens": int(toks.get("input") or 0),
+                "output_tokens": int(toks.get("output") or 0),
+                "cache_read_input_tokens": int(cache.get("read") or 0),
+                "cache_write_tokens": int(cache.get("write") or 0),
+            }))
+        elif et == "error":
+            out.append(("cli_error", str(ev.get("error") or ev.get("message") or ev)))
+        return out
+
+    if provider in ("cursor-account", "copilot-account"):
+        if et == "assistant":
+            msg = ev.get("message") or ev
+            for b in (msg.get("content") if isinstance(msg.get("content"), list) else []):
+                bt = b.get("type")
+                if bt == "thinking" and b.get("thinking"):
+                    out.append(("thinking", b["thinking"]))
+                elif bt == "text" and b.get("text"):
+                    out.append(("text", b["text"]))
+                elif bt == "tool_use":
+                    out.append(("tool_call", {"name": b.get("name", ""), "args": b.get("input") or {}}))
+            if isinstance(msg.get("content"), str) and msg["content"]:
+                out.append(("text", msg["content"]))
+        elif et == "result":
+            u = ev.get("usage") or {}
+            out.append(("result", {
+                "is_error": bool(ev.get("is_error")),
+                "text": str(ev.get("result") or ev.get("text") or ""),
+                "num_turns": int(ev.get("num_turns") or 1),
+                "input_tokens": int(u.get("input_tokens") or 0),
+                "output_tokens": int(u.get("output_tokens") or 0),
+                "cache_read_input_tokens": int(u.get("cache_read_input_tokens") or 0),
+                "cache_write_tokens": 0,
+            }))
+        elif et == "error":
+            out.append(("cli_error", str(ev.get("message") or ev)))
         return out
 
     if provider == "gemini-account":
@@ -295,16 +620,39 @@ def ping_cli_account(conn: Connection, model: str) -> dict[str, Any]:
             if use_m:
                 cmd += ["--model", model]
             r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
-        elif conn.provider == "gpt-account":
+        elif conn.provider in ("gpt-account", "codex-account"):
             cmd = [bin_path, "exec", "--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "-C", td]
             if use_m:
                 cmd += ["-m", model]
+            cmd.append("Reply with the single word OK.")
+            r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
+        elif conn.provider == "antigravity-account":
+            cmd = [bin_path, "--output-format", "stream-json", "--disable-slash-commands"]
+            if use_m:
+                cmd += ["--model", model]
+            cmd += ["-p", "Reply with the single word OK."]
+            r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
+        elif conn.provider == "cline-account":
+            cmd = [bin_path, "--json", "--auto-approve", "true"]
+            if use_m and model != "cline-auto":
+                cmd += ["--model", model]
             cmd.append("Reply with the single word OK.")
             r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
         elif conn.provider == "gemini-account":
             cmd = [bin_path, "-p", "Reply with the single word OK.", "--output-format", "stream-json"]
             if use_m:
                 cmd += ["-m", model]
+            r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
+        elif conn.provider == "opencode-account":
+            cmd = [bin_path, "run", "--format", "json", "--archived"]
+            if use_m and model != "opencode-auto":
+                cmd += ["-m", model]
+            cmd.append("Reply with the single word OK.")
+            r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
+        elif conn.provider in ("cursor-account", "copilot-account"):
+            cmd = [bin_path, "-p", "Reply with the single word OK.", "--output-format", "stream-json"]
+            if use_m and model not in ("cursor-auto", "copilot-auto"):
+                cmd += ["--model", model]
             r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
         else:
             raise ValueError(conn.provider)
@@ -348,7 +696,9 @@ class CliAccountRunner:
         self.mode = mode
         self.options = dict(options or {})
         self.stream = stream
-        self.timeout_s = timeout_s
+        # wall clock for the whole CLI session; options.llm.wall_clock_s overrides it (benchmarks use a longer one)
+        self.timeout_s = int((self.options.get("llm") or {}).get("wall_clock_s") or timeout_s)
+        self.timed_out = False
         self.cancel_event = cancel_event
         self.turn_no = 0
         self.stop_reason = "not_started"
@@ -365,7 +715,8 @@ class CliAccountRunner:
         from t3agent.core.config import get_settings
 
         sys_prompt = prompts.system_prompt(get_settings().llm.report_language)
-        user_prompt = prompts.first_message(self.prof, mode=self.mode, task=task, options=self.options)
+        user_prompt = prompts.first_message(self.prof, mode=self.mode, task=task, options=self.options,
+                                            operation_mode=resolve_operation_mode(self.ctx, self.prof))
         policy_mode = self.ctx.policy.mode
 
         assistant_texts: list[str] = []
@@ -443,13 +794,26 @@ class CliAccountRunner:
                                     pass
                         break
                     if time.monotonic() > deadline:
+                        # Stop the CLI but keep what the MCP gateway already recorded (findings, evidence):
+                        # a timeout must not throw away a run that did real work.
+                        self.timed_out = True
+                        cli_errors.append(f"wall clock exceeded ({self.timeout_s}s)")
                         term = getattr(proc, "terminate", None)
                         if callable(term):
                             try:
                                 term()
                             except Exception:
                                 pass
-                        raise subprocess.TimeoutExpired(cmd, self.timeout_s)
+                        try:
+                            proc.wait(timeout=3)
+                        except Exception:
+                            kill = getattr(proc, "kill", None)
+                            if callable(kill):
+                                try:
+                                    kill()
+                                except Exception:
+                                    pass
+                        break
                     try:
                         raw_line = q.get(timeout=0.15)
                     except queue.Empty:
@@ -498,11 +862,11 @@ class CliAccountRunner:
                             cli_errors.append(str(data))
 
                 try:
-                    rc = proc.wait(timeout=5 if cancelled else self.timeout_s)
+                    rc = proc.wait(timeout=5 if (cancelled or self.timed_out) else self.timeout_s)
                 except Exception:
                     rc = -1
                 try:
-                    stderr_txt = proc.stderr.read() if (proc.stderr and not cancelled) else ""
+                    stderr_txt = proc.stderr.read() if (proc.stderr and not cancelled and not self.timed_out) else ""
                 except Exception:
                     stderr_txt = ""
                 reader_th.join(timeout=1.0)
@@ -516,7 +880,9 @@ class CliAccountRunner:
                 self.ctx.cache["agent_report"] = state["agent_report"]
                 self.ctx.save_artifact("agent_report", state["agent_report"])
             if state.get("agent_findings"):
-                self.ctx.cache["agent_findings"] = [Finding(**f) for f in state["agent_findings"]]
+                sub_findings = [Finding(**f) for f in state["agent_findings"]]
+                self.ctx.cache["agent_findings"] = sub_findings
+                self.ctx.reserve_finding_ids(sub_findings)
 
         # Reload artifacts written by MCP subprocess (dynamic.json, sbom.json, etc.)
         for art_name in ("dynamic", "sbom", "telemetry"):
@@ -550,6 +916,8 @@ class CliAccountRunner:
         stop_val = (
             "cancelled"
             if cancelled
+            else "timeout"
+            if self.timed_out and not state.get("agent_report")
             else ("submitted" if state.get("agent_report") else (f"cli_error:{rc}" if rc != 0 else "end_turn_without_report"))
         )
         self.ctx.save_artifact(
@@ -565,6 +933,8 @@ class CliAccountRunner:
         )
         if cancelled:
             self.stop_reason = "cancelled"
+        elif self.timed_out and not state.get("agent_report"):
+            self.stop_reason = "timeout"
         elif state.get("agent_report"):
             self.stop_reason = "submitted"
         elif rc != 0 or cli_errors:

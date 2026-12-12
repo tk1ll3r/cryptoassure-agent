@@ -25,15 +25,23 @@ from t3agent.agent import gate as G
 from t3agent.agent import prompts
 from t3agent.agent.pipeline import prepare_run, requirement_coverage
 from t3agent.agent.protocol import ContextLengthError, MalformedToolJsonError, part_to_dict
-from t3agent.agent.registry import ToolOutcome, ToolRegistry
+from t3agent.agent.registry import ToolOutcome, ToolRegistry, safe_tool_args
 from t3agent.agent.verifier import fuse
 from t3agent.core.models import Finding
 from t3agent.core.policy import resolve_policy
 from t3agent.core.runs import RunContext
 from t3agent.harness.compaction import PrefixCompactor, ToolResultPruner
 from t3agent.harness.session import SessionLog, SessionSurface
-from t3agent.harness.steering import CoverageGateAdvisor, DoomLoopDetector, RetryPolicy
+from t3agent.harness.steering import (
+    BudgetAdvisor,
+    CoverageGateAdvisor,
+    DoomLoopDetector,
+    RetryPolicy,
+    excluded_tools_for_features,
+    feature_enabled,
+)
 from t3agent.targets.profile import get_target
+from t3agent.targets.safety import resolve_operation_mode
 
 LLM_ONLY_TOOLS = [
     "get_requirements", "describe_target", "list_files", "search_code", "read_file",
@@ -104,7 +112,10 @@ class Agent:
         self.budget_usd = budget_usd
         self.parallel_tools = parallel_tools
         self.cancel_event = cancel_event
-        self.reg = ToolRegistry(LLM_ONLY_TOOLS if mode == "llm-only" else None)
+        self.reg = ToolRegistry(
+            LLM_ONLY_TOOLS if mode == "llm-only" else None,
+            exclude=excluded_tools_for_features(self.options),
+        )
         self.tools = self.reg.specs()
         from t3agent.core.config import get_settings
 
@@ -129,11 +140,12 @@ class Agent:
         )
         self.retry_policy = retry_policy or RetryPolicy()
         self.doom = DoomLoopDetector(max_identical=int(self.options.get("doom_max_identical") or 2))
+        self.budget_advisor = BudgetAdvisor(enabled=feature_enabled("budget_hints", options=self.options, default=True))
         self.coverage_advisor = CoverageGateAdvisor(
             prof,
             mode=mode,
             options=self.options,
-            enabled=bool(self.options.get("coverage_advisory", False)),
+            enabled=bool(self.options.get("coverage_advisory", True)),
         )
         self.transcript: list[dict[str, Any]] = []
         self.outcomes: list[tuple[str, ToolOutcome]] = []
@@ -181,9 +193,14 @@ class Agent:
         if err:
             return {"type": "tool_result", "tool_use_id": tid, "is_error": True, "content": json.dumps({"INVALID_JSON": json.dumps(args, default=str), "error": err})}
 
-        # Optional one-time coverage completeness check before accepting submit_report
+        # Optional one-time coverage & PoC verification check before accepting submit_report
         if name == "submit_report":
-            adv = self.coverage_advisor.check_before_submit(self.called_tools, str(args.get("coverage_notes") or ""))
+            adv = self.coverage_advisor.check_before_submit(
+                self.called_tools,
+                str(args.get("coverage_notes") or ""),
+                agent_findings=self.ctx.cache.get("agent_findings", []),
+                has_run_poc=self.reg.get("run_poc") is not None,
+            )
             if adv:
                 self.harness_metrics["coverage_reminded"] = True
                 self.session_log.append("steering/coverage", {"turn_no": self.turn_no, "advisory": adv})
@@ -195,13 +212,17 @@ class Agent:
                 self.harness_metrics["doom_loop_hints"] = self.doom.triggers
                 self.session_log.append("steering/doom_loop", {"turn_no": self.turn_no, "tool": name})
 
-        self._say("tool_call", {"name": name, "args": args})
+        self._say("tool_call", {
+            "id": tid,
+            "name": name,
+            "args": self.ctx.policy.redactor.redact(f"{name}:args", safe_tool_args(args)),
+        })
         out = self.reg.invoke(self.ctx, name, args, caller="agent", target_id=self.prof.id)
         with self._state_lock:
             self.outcomes.append((name, out))
             if out.ok:
                 self.called_tools.add(name)
-        self._say("tool_done", {"name": name, "ok": out.ok, "evidence_id": out.evidence_id, "error": out.error, "seconds": out.duration_s})
+        self._say("tool_done", {"id": tid, "name": name, "ok": out.ok, "evidence_id": out.evidence_id, "error": out.error, "seconds": out.duration_s})
         if name == "record_finding" and out.ok and isinstance(out.result, dict):
             self.ctx.emit(
                 "finding",
@@ -211,8 +232,10 @@ class Agent:
                 cwe=out.result.get("cwe"),
             )
         text = self.ctx.policy.untrusted.wrap(f"tool:{name}", out.for_llm(tool))
-        if doom_hint:
-            text = f"{doom_hint}\n\n{text}"
+        budget_hint = self.budget_advisor.check(self.ctx.policy.guard)
+        notices = [n for n in (doom_hint, budget_hint) if n]
+        if notices:
+            text = "\n\n".join(notices) + "\n\n" + text
         res: dict[str, Any] = {"type": "tool_result", "tool_use_id": tid, "content": text}
         if not out.ok:
             res["is_error"] = True
@@ -291,6 +314,7 @@ class Agent:
                 "llm": {"connection": self.llm.conn.name, "model": self.llm.model, "effort": self.llm.effort},
                 "options": self.options,
                 "policy_mode": self.ctx.policy.mode,
+                "created_objects": list(self.ctx.cache.get("created_objects") or []),
             },
         )
 
@@ -315,7 +339,8 @@ class Agent:
     def run(self, task: str | None = None, *, resuming: bool = False) -> str:
         if not resuming:
             self.session_log.append("session/start", {"target_id": self.prof.id, "mode": self.mode, "llm": self.llm.describe()})
-            self._append("user", prompts.first_message(self.prof, mode=self.mode, task=task, options=self.options), pinned=True)
+            self._append("user", prompts.first_message(self.prof, mode=self.mode, task=task, options=self.options,
+                                                       operation_mode=resolve_operation_mode(self.ctx, self.prof)), pinned=True)
         else:
             self.session_log.append("session/resume", {"from_turn": self.turn_no, "task": task})
             follow = task.strip() if task else "Resuming assessment from persisted checkpoint. Continue with the next unchecked step and call submit_report when done."
@@ -458,23 +483,30 @@ class Agent:
         raw: list[Finding] = []
         ran: dict[str, list[bool]] = {}
 
-        # Also harvest tool_call records written by MCP subprocess (cli_account) or earlier resumed session
-        if not self.outcomes:
-            for rec in ctx.evidence.records():
-                if rec.kind != "tool_call" or not rec.tool:
-                    continue
-                res = ctx.evidence.load_result(rec.evidence_id)
-                ok = not (isinstance(res, dict) and "error" in res and len(res) <= 3)
-                self.outcomes.append((rec.tool, ToolOutcome(ok, rec.tool, rec.evidence_id, res)))
+        # Also harvest tool_call records written by MCP subprocess (cli_account), a resumed
+        # session, or pre-agent discovery.  Merge by evidence id so bootstrap outcomes do not
+        # hide later tool calls from the report.
+        known_evidence = {out.evidence_id for _, out in self.outcomes if out.evidence_id}
+        for rec in ctx.evidence.records():
+            if rec.kind != "tool_call" or not rec.tool or rec.evidence_id in known_evidence:
+                continue
+            res = ctx.evidence.load_result(rec.evidence_id)
+            ok = not (isinstance(res, dict) and "error" in res and len(res) <= 3)
+            self.outcomes.append((rec.tool, ToolOutcome(ok, rec.tool, rec.evidence_id, res)))
+            known_evidence.add(rec.evidence_id)
 
         for name, out in self.outcomes:
-            ran.setdefault(name, []).append(out.ok)
+            # a detector that "succeeded" with an error payload (e.g. semgrep not installed) did not run
+            tool_error = name in ("run_static_scan", "scan_secrets", "collect_sbom") and isinstance(out.result, dict) and bool(out.result.get("error"))
+            ran.setdefault(name, []).append(out.ok and not tool_error)
             if not out.ok or not isinstance(out.result, dict):
                 continue
             if name == "run_static_scan":
                 raw += [F.from_static(ctx, tid, h, out.evidence_id) for h in out.result.get("findings", []) if h.get("weakness")]
             elif name == "scan_secrets":
                 raw += [F.from_secret(ctx, tid, h, out.evidence_id) for h in out.result.get("findings", [])]
+            elif name == "crawl_target":
+                raw += F.from_js_intel(ctx, tid, out.result.get("js_intel") or {}, out.evidence_id)
             elif name == "inspect_telemetry":
                 for al in out.result.get("alerts", []):
                     raw.append(
@@ -602,6 +634,19 @@ def make_llm(llm_opts: dict[str, Any]):
     return LLM(conn, model, effort=effort, max_tokens=int(llm_opts.get("max_tokens") or s.max_tokens), fallbacks=s.fallbacks)
 
 
+def _finalize_object_cleanup(ctx: RunContext) -> None:
+    """Best-effort cleanup of test objects created during the run."""
+    if not ctx.cache.get("created_objects"):
+        return
+    try:
+        from t3agent.tools.recon import cleanup_created_objects
+
+        results = cleanup_created_objects(ctx)
+        ctx.manifest.notes.append(f"object cleanup finalizer: {len(results)} object(s) processed")
+    except Exception as e:  # pragma: no cover - never mask the run result
+        ctx.manifest.notes.append(f"object cleanup finalizer failed: {type(e).__name__}: {e}")
+
+
 def run_agent(
     target_id: str,
     *,
@@ -638,6 +683,25 @@ def run_agent(
         parallel_tools=s.parallel_tools,
         cancel_event=cancel_event,
     )
+    if mode != "llm-only" and not (cancel_event is not None and cancel_event.is_set()):
+        from t3agent.agent.discovery import bootstrap_discovery
+
+        bootstrap = bootstrap_discovery(ctx, prof, options)
+        if bootstrap:
+            options["bootstrap_plan"] = bootstrap.get("plan") or ""
+            for name, outcome in bootstrap.get("outcomes") or []:
+                agent.outcomes.append((name, outcome))
+                if outcome.ok:
+                    agent.called_tools.add(name)
+            options["bootstrap_tools"] = sorted(agent.called_tools & {"crawl_target", "generate_hypotheses"})
+            if bootstrap.get("plan"):
+                ctx.evidence.add(
+                    kind="decision",
+                    tool="bootstrap:discovery",
+                    result={"plan": bootstrap["plan"], "tools": [n for n, _ in bootstrap.get("outcomes") or []]},
+                    summary="pre-agent surface discovery and hypothesis plan",
+                    target_id=prof.id,
+                )
     ctx.evidence.add(
         kind="decision",
         summary=f"agent start: {llm.conn.provider}/{llm.model} transport={llm.transport} effort={llm.effort} policy={ctx.policy.mode} mode={mode} tools={len(agent.tools)}",
@@ -656,6 +720,9 @@ def run_agent(
             agent.turn_no = runner.turn_no
             agent.stop_reason = runner.stop_reason
             agent.harness_metrics.update(state.get("harness_metrics") or {})
+            if runner.stop_reason == "timeout":
+                status = "partial"
+                ctx.emit("error", f"wall clock exceeded ({runner.timeout_s}s); keeping the partial results", turns=agent.turn_no)
         else:
             agent.run(llm_opts.get("task"))
         if agent.stop_reason == "cancelled" or (cancel_event is not None and cancel_event.is_set() and agent.stop_reason != "submitted"):
@@ -675,10 +742,12 @@ def run_agent(
             if llm.transport != "cli_account":
                 agent._save_transcript()
             if agent.turn_no <= 1 and not agent.outcomes:
+                _finalize_object_cleanup(ctx)
                 ctx.finish("error")
                 raise
             status = "partial"
             agent.stop_reason = f"error:{type(e).__name__}"
+    _finalize_object_cleanup(ctx)
     agent.close(status)
     if not options.get("no_report"):
         from t3agent.report.render import render_run
@@ -750,6 +819,7 @@ def resume_agent(
     ctx = RunContext(prof.id, ck.get("mode", "agent"), policy=pol, run_id=run_id, progress=progress, options=opts)
     ctx.manifest.model = llm.model
     ctx.manifest.usage = llm.describe()
+    ctx.cache["created_objects"] = list(ck.get("created_objects") or [])
     agent = Agent(
         ctx,
         prof,
@@ -808,6 +878,7 @@ def resume_agent(
                 agent._save_transcript()
             status = "partial"
             agent.stop_reason = f"error:{type(e).__name__}"
+    _finalize_object_cleanup(ctx)
     agent.close(status)
     if not opts.get("no_report"):
         from t3agent.report.render import render_run

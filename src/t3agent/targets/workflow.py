@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from t3agent.core.util import canonical_json
 from t3agent.targets.profile import TargetProfile
@@ -24,12 +24,14 @@ from t3agent.targets.surface import (
     classify_tags,
     make_endpoint,
     normalise_path,
-    same_origin,
+    url_in_scope,
 )
 
 _OBJECT_CONTAINER = re.compile(r"^(?:keys?|objects?|users?|notes?|documents?|files?|accounts?|records?|resources?|items?)$", re.I)
 _ID_RE = re.compile(r"^(?:\d{1,20}|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}|[0-9a-fA-F]{16,})$")
 _OBJECT_FIELD = re.compile(r"^(?:id|key_id|object_id|user_id|note_id|record_id|resource_id|document_id|file_id|account_id)$", re.I)
+_SECRET_NAME = re.compile(r"(?:authorization|cookie|token|secret|password|passwd|api[-_]?key|private[-_]?key|dpop|nonce|plaintext|ciphertext|signature)", re.I)
+_STATE_FIELDS = {"action", "operation", "method", "status", "state", "type", "algorithm", "version", "enabled", "valid"}
 
 
 def _fingerprint(value: Any) -> str:
@@ -56,12 +58,111 @@ def _body_fields(request: dict[str, Any]) -> list[dict[str, str]]:
 
 def _request_fingerprint(request: dict[str, Any]) -> str:
     """Hash the actual request bytes, including auth, without retaining them."""
+    if request.get("_t3_fingerprint"):
+        return str(request["_t3_fingerprint"])
     return _fingerprint({
         "method": str(request.get("method") or "GET").upper(),
         "url": str(request.get("url") or ""),
         "postData": (request.get("postData") or {}).get("text"),
         "headers": request.get("headers") or [],
     })
+
+
+def _safe_url(url: str) -> str:
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    try:
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        port = ""
+    query = []
+    for name, value in parse_qsl(parts.query, keep_blank_values=True):
+        if _SECRET_NAME.search(name):
+            value = "<redacted>"
+        elif _OBJECT_FIELD.fullmatch(name):
+            value = value
+        else:
+            value = "<redacted>"
+        query.append((name, value))
+    return urlunsplit((parts.scheme, host + port, parts.path, urlencode(query), ""))
+
+
+def _safe_payload(value: Any, key: str = "") -> Any:
+    if _SECRET_NAME.search(key):
+        return "<redacted>"
+    if isinstance(value, dict):
+        return {str(k): _safe_payload(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_safe_payload(v, key) for v in value[:100]]
+    if _OBJECT_FIELD.fullmatch(key):
+        return value
+    if key.lower() in _STATE_FIELDS and isinstance(value, (str, int, float, bool)):
+        return value
+    return "<redacted>" if value is not None else None
+
+
+def scrub_playwright_har(har_path: Path) -> dict[str, Any]:
+    """Rewrite a raw Playwright HAR in place, removing credentials and payloads."""
+    path = Path(har_path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    entries = ((raw.get("log") or {}).get("entries") or []) if isinstance(raw, dict) else []
+    kept_headers = {"accept", "content-type", "origin", "referer", "user-agent"}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        request = entry.get("request") or {}
+        response = entry.get("response") or {}
+        entry.pop("comment", None)
+        request.pop("comment", None)
+        response.pop("comment", None)
+        request["_t3_fingerprint"] = _request_fingerprint(request)
+        request["url"] = _safe_url(str(request.get("url") or ""))
+        request["headers"] = [
+            ({**h, "value": _safe_url(str(h.get("value") or ""))}
+             if str(h.get("name", "")).lower() == "referer" else h)
+            for h in (request.get("headers") or [])
+            if str(h.get("name", "")).lower() in kept_headers
+        ]
+        request["cookies"] = []
+        request["queryString"] = [
+            {"name": name, "value": value}
+            for name, value in parse_qsl(urlsplit(request["url"]).query, keep_blank_values=True)
+        ]
+        post = request.get("postData") or {}
+        text = post.get("text")
+        if isinstance(text, str):
+            try:
+                post["text"] = json.dumps(_safe_payload(json.loads(text)), ensure_ascii=False, separators=(",", ":"))
+            except (ValueError, TypeError):
+                post["text"] = "<redacted>"
+        for field in post.get("params") or []:
+            if isinstance(field, dict):
+                field["value"] = "<redacted>"
+                field.pop("fileName", None)
+                field.pop("contentType", None)
+        request["postData"] = post
+
+        response["cookies"] = []
+        response["headers"] = [h for h in (response.get("headers") or [])
+                               if str(h.get("name", "")).lower() in kept_headers | {"server", "content-length"}]
+        content = response.get("content") or {}
+        response_text = content.get("text")
+        if isinstance(response_text, str) and response_text:
+            content["_t3_sha256"] = hashlib.sha256(response_text.encode("utf-8", errors="replace")).hexdigest()
+            try:
+                content["text"] = json.dumps(_safe_payload(json.loads(response_text)), ensure_ascii=False, separators=(",", ":"))
+            except (ValueError, TypeError):
+                content["text"] = ""
+        content.pop("encoding", None)
+        response["content"] = content
+    for i, page in enumerate((raw.get("log") or {}).get("pages") or []):
+        if isinstance(page, dict):
+            page["title"] = f"page-{i + 1}"
+            page.pop("comment", None)
+    path.write_text(json.dumps(raw, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return {"entries": len(entries), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
 def _state_label(method: str, path: str, status: int | None) -> str:
@@ -139,24 +240,29 @@ def import_playwright_har(
         request = entry.get("request") or {}
         response = entry.get("response") or {}
         url = str(request.get("url") or "")
-        if not url or not same_origin(url, profile.service.base_url):
+        eng = profile.engagement
+        if not url or not url_in_scope(url, profile.service.base_url,
+                                       scope_hosts=eng.scope_hosts if eng else None,
+                                       scope_paths=eng.scope_paths if eng else None):
             skipped += 1
             continue
+        safe_url = _safe_url(url)
         method = str(request.get("method") or "GET").upper()
-        parts = urlsplit(url)
+        parts = urlsplit(safe_url)
         path_only = parts.path or "/"
         normalized = normalise_path(path_only)
-        params = _safe_query(url)
+        params = _safe_query(safe_url)
         params += _body_fields(request)
-        body_text = str(((response.get("content") or {}).get("text")) or "")
-        body_hash = hashlib.sha256(body_text.encode("utf-8", errors="replace")).hexdigest() if body_text else None
+        content = response.get("content") or {}
+        body_text = str(content.get("text") or "")
+        body_hash = str(content.get("_t3_sha256") or "") or (hashlib.sha256(body_text.encode("utf-8", errors="replace")).hexdigest() if body_text else None)
         headers = {str(h.get("name", "")).lower(): str(h.get("value", "")) for h in (response.get("headers") or []) if isinstance(h, dict)}
         status = response.get("status")
         try:
             status = int(status) if status is not None else None
         except (TypeError, ValueError):
             status = None
-        ep = make_endpoint(method, url, status=status, headers=headers, body=b"", source="playwright-har")
+        ep = make_endpoint(method, safe_url, status=status, headers=headers, body=b"", source="playwright-har")
         for p in params:
             if not any((old.location, old.name) == (p["location"], p["name"]) for old in ep.params):
                 ep.params.append(Param(**p, source="playwright-har"))
@@ -173,7 +279,8 @@ def import_playwright_har(
                 node = objects.setdefault(object_id, ObjectNode(
                     id=object_id,
                     object_type=segments[i - 1].lower().rstrip("s"),
-                    owner_identity_id=identity_id or None,
+                    owner_identity_id=None,
+                    owner_observed=False,
                     endpoint_paths=[],
                     source="playwright-har",
                 ))
@@ -189,16 +296,28 @@ def import_playwright_har(
             response_data = json.loads(body_text) if body_text else None
         except (ValueError, TypeError):
             pass
-        for field_name, object_id in _object_values(request_data) + _object_values(response_data):
+        request_objects = _object_values(request_data)
+        response_objects = _object_values(response_data)
+        path_has_object = bool(object_ids)
+        tail = segments[-1] if segments else ""
+        is_create = (
+            method == "POST" and status is not None and 200 <= status < 300 and not path_has_object
+            and bool(_OBJECT_CONTAINER.match(tail))
+        )
+        for field_name, object_id in request_objects + response_objects:
             object_ids.append(object_id)
             object_type = field_name.removesuffix("_id").lower() if field_name.lower() != "id" else "object"
             node = objects.setdefault(object_id, ObjectNode(
                 id=object_id,
                 object_type=object_type,
-                owner_identity_id=identity_id or None,
+                owner_identity_id=(identity_id or None) if is_create else None,
+                owner_observed=bool(identity_id and is_create),
                 endpoint_paths=[],
                 source="playwright-har",
             ))
+            if is_create and identity_id:
+                node.owner_identity_id = identity_id
+                node.owner_observed = True
             if normalized not in node.endpoint_paths:
                 node.endpoint_paths.append(normalized)
         object_ids = list(dict.fromkeys(object_ids))

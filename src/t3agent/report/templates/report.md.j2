@@ -111,10 +111,10 @@ Transcript đầy đủ (mọi lượt của model, kèm token): `evidence/{{ m.
 |---|---|---|---|---|
 | {{ sev.critical }} | {{ sev.high }} | {{ sev.medium }} | {{ sev.low }} | {{ sev.info }} |
 
-| ID | Mức | Tin cậy | CWE | Finding | Vị trí | Ngữ cảnh | Bằng chứng |
-|---|---|---|---|---|---|---|---|
+| ID | Mức | Tin cậy | Xác minh | CWE | Finding | Vị trí | Ngữ cảnh | Bằng chứng |
+|---|---|---|---|---|---|---|---|---|
 {% for f in findings %}
-| {{ f.finding_id.split(":")[-1] }} | {{ f.severity }} | {{ f.confidence }} | {{ f.cwe.id if f.cwe else "-" }} | {{ f.title | mdcell }} | `{{ f._loc | mdcell }}` | {{ f.context or "production" }} | {{ f.evidence_ids | length }} |
+| {{ f.finding_id.split(":")[-1] }} | {{ f.severity }} | {{ f.confidence }} | {{ f.verification }} | {{ f.cwe.id if f.cwe else "-" }} | {{ f.title | mdcell }} | `{{ f._loc | mdcell }}` | {{ f.context or "production" }} | {{ f.evidence_ids | length }} |
 {% endfor %}
 
 ## 2. Chi tiết
@@ -122,7 +122,7 @@ Transcript đầy đủ (mọi lượt của model, kèm token): `evidence/{{ m.
 {% for f in findings %}
 ### {{ f.finding_id.split(":")[-1] }}. {{ f.title }}
 
-- **Weakness:** `{{ f.weakness }}`, track {{ f.track }}, mức {{ f.severity }}, tin cậy {{ f.confidence }}, grounding {{ f.grounding }}
+- **Weakness:** `{{ f.weakness }}`, track {{ f.track }}, mức {{ f.severity }}, tin cậy {{ f.confidence }}, xác minh {{ f.verification }}, grounding {{ f.grounding }}
 {% if f.cwe %}
 - **CWE:** {{ f.cwe.id }} {{ f.cwe.name or "" }}. {{ f.cwe.rationale }}
 {% endif %}

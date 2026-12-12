@@ -83,6 +83,10 @@ def mt_predict_values(values: list[bytes], holdout: int | None = None) -> dict[s
     """
     if not values:
         return {"predictable": False, "reason": "no values"}
+    if len(set(values)) == 1:
+        # A constant stream is a fixed nonce, not a generator state; cloning MT19937 from an
+        # all-zero seed would "predict" the constant and misreport it as a weak PRNG.
+        return {"predictable": False, "reason": "values are constant (fixed nonce, not PRNG output)"}
     nbytes = len(values[0])
     if nbytes % 4 or any(len(v) != nbytes for v in values):
         return {"predictable": False, "reason": "values are not equal multiples of 32 bits"}

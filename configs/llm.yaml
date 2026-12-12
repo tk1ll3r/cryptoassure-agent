@@ -5,6 +5,12 @@ connections:
   claude-account:
     provider: claude-account
     model: sonnet
+  codex-account:
+    provider: codex-account
+    model: auto
+  antigravity-account:
+    provider: antigravity-account
+    model: gemini-4-neon-high
   gpt-account:
     provider: gpt-account
     model: auto

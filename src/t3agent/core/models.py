@@ -90,6 +90,7 @@ class Finding(BaseModel):
     context: str | None = None  # e.g. teaching_demo
     grounding: Literal["supported", "unsupported", "unverified"] = "unverified"
     status: Literal["open", "remediated", "verified", "false_positive", "accepted_risk"] = "open"
+    verification: Literal["candidate", "confirmed"] = "confirmed"
     remediation: Remediation | None = None
     requirement_ids: list[str] = Field(default_factory=list)  # SR-xx / CR-xx
     origin: str = "deterministic"  # deterministic | llm | hybrid

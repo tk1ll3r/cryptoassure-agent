@@ -16,3 +16,4 @@ data/d2_misuse/cryptoapi-bench/
 data/d2_misuse/cambench/
 !data/**/MANIFEST.sha256
 workspace/
+deepseek-harness/

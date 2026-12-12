@@ -1255,7 +1255,10 @@ class TestTier1StandardsAndContinuity:
             assert r.status_code == 200, f"Continuity route {path} returned {r.status_code}"
 
         home = client.get("/")
-        assert 'data-theme="dark"' in home.text
+        assert 'data-theme="light"' in home.text
+        client.cookies.set("ca_theme", "dark")
+        assert 'data-theme="dark"' in client.get("/").text
+        client.cookies.clear()
         dom = parse_html(home.text)
         assert dom.by_id("theme-toggle") is not None
         ctx_sel = dom.by_id("composer-context")
@@ -1880,7 +1883,7 @@ class TestTier3CrossFeatureCombinations:
         for route in ("/", "/scan", "/lab", "/policy", "/targets/productsim-flawed"):
             html_text = client.get(route).text
             assert not EMOJI_RE.search(html_text), f"Emoji found on rendered {route}"
-            assert 'data-theme="dark"' in html_text
+            assert 'data-theme="light"' in html_text
             assert 'id="theme-toggle"' in html_text
 
 
@@ -2103,7 +2106,7 @@ class TestTier4RealWorldWorkflows:
                 page.wait_for_selector("#composer-effort")
                 page.wait_for_selector("#composer-target")
                 page.click("#theme-toggle")
-                assert page.get_attribute("html", "data-theme") == "light"
+                assert page.get_attribute("html", "data-theme") == "dark"
                 browser.close()
         finally:
             server.should_exit = True

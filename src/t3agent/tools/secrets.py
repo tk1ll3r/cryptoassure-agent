@@ -109,6 +109,10 @@ def scan_file(path: Path, context: str | None = None) -> list[dict[str, Any]]:
         return data.count(b"\n", 0, offset) + 1
 
     for m in PEM_RE.finditer(data):
+        body = m.group(2)
+        b64_chars = re.sub(rb"[^A-Za-z0-9+/=]", b"", body)
+        if b"{" in body or b"%s" in body or b"..." in body or len(b64_chars) < 24:
+            continue
         meta = _pem_meta(m.group(0), m.group(1))
         out.append({"rule_id": "SECRET-PRIVATE-KEY-PEM", "weakness": "private_key_file", "cwe": "CWE-312", "confidence": "high", "file": str(path), "line": line_of(m.start()), "context": context, "detail": meta,
                     "message": f"{meta.get('key_type', 'private')} key ({meta.get('key_size', '?')} bit) stored in the source tree" + (" (encrypted)" if meta.get("encrypted") else " unencrypted")})
@@ -136,11 +140,18 @@ def scan_file(path: Path, context: str | None = None) -> list[dict[str, Any]]:
                         "detail": {"name": name, "length_bits": len(val) * 4, "value_sha256_prefix": hashlib.sha256(val.lower().encode()).hexdigest()[:16], "entropy_bits_per_char": round(_entropy(val.lower()), 2)},
                         "message": f"{len(val) * 4}-bit hex literal assigned to '{name}'"})
         for m in GENERIC_ASSIGN_RE.finditer(line):
-            val = m.group("val")
-            if _entropy(val) < 3.0 or val.lower() in {"password", "changeme", "secret", "token"} or val.startswith(("http", "{", "$", "%")):
+            name, val = m.group("name"), m.group("val")
+            if (
+                _entropy(val) < 3.0
+                or val.lower() in {"password", "changeme", "secret", "token"}
+                or val.startswith(("http", "{", "$", "%"))
+                or re.search(r"(?i)oid\b", name)
+                or re.fullmatch(r"\d+(?:\.\d+){3,}", val)
+                or re.search(r"ObjectIdentifier\(", line)
+            ):
                 continue
             out.append({"rule_id": "SECRET-GENERIC", "weakness": "secret_in_source", "cwe": "CWE-798", "confidence": "low", "file": str(path), "line": i, "context": context,
-                        "detail": {"name": m.group("name"), "length": len(val), "entropy_bits_per_char": round(_entropy(val), 2)}, "message": f"possible credential in '{m.group('name')}'"})
+                        "detail": {"name": name, "length": len(val), "entropy_bits_per_char": round(_entropy(val), 2)}, "message": f"possible credential in '{name}'"})
         if AWS_RE.search(line):
             out.append({"rule_id": "SECRET-AWS-ACCESS-KEY", "weakness": "secret_in_source", "cwe": "CWE-798", "confidence": "high", "file": str(path), "line": i, "context": context, "detail": {}, "message": "AWS access key id"})
         if JWT_RE.search(line):

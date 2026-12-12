@@ -5,8 +5,7 @@ lab/build/*/target.yaml (generated for mutated CryptoVault builds).
 
 Real products: credentials are never written in a profile; string values may reference
 environment variables as ${NAME}, resolved at request time (targets/client.py).
-`authorized` and `engagement` are recorded in the evidence only; enforcing them is a
-constraint to be added later in core/policy.py.
+`authorized` and `engagement` are enforced by the policy guard and scoped HTTP tools.
 """
 from __future__ import annotations
 
@@ -98,6 +97,8 @@ class IdentitySpec(BaseModel):
     role: str
     auth: AuthSpec
     description: str = ""
+    tenant: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
 
 
 class JwtSpec(BaseModel):
@@ -105,9 +106,12 @@ class JwtSpec(BaseModel):
 
     jwks_url: str | None = None
     protected: ApiOp | None = None  # a request that needs a valid token
+    admin_check: ApiOp | None = None  # a read-only admin operation used as a privilege-impact oracle
+    test_identity_id: str = ""  # non-admin identity used to obtain the valid-token control
     token_in: TokenUse = Field(default_factory=TokenUse)
     valid_if_status: list[int] = Field(default_factory=lambda: [200])
     expired_token_env: str | None = None  # an old, expired token captured by the tester
+    weak_hs_secret_env: str | None = None  # known test secret used only to check HS256 forgery
 
 
 class DPoPSpec(BaseModel):
@@ -117,6 +121,7 @@ class DPoPSpec(BaseModel):
     token_url: str | None = None  # OAuth2 client-credentials token endpoint (optional)
     client_id_env: str | None = None
     client_secret_env: str | None = None
+    identity_id: str = ""  # logical test identity represented by the bound token/client
     scope: str | None = None
     access_token_env: str | None = None  # pre-provisioned DPoP-bound token (test account)
     key_env: str | None = None  # env var holding the token's private JWK (JSON), for the tests
@@ -170,6 +175,48 @@ class CryptoApi(BaseModel):
     kat_function: str = "aead_encrypt"  # f(key, nonce, plaintext, aad) -> ciphertext||tag
 
 
+class BusinessLogicProbe(BaseModel):
+    """A configured concurrent/replay probe with an optional explicit cleanup operation."""
+
+    id: str
+    request: ApiOp
+    identity_id: str = ""
+    reset: ApiOp | None = None
+    reset_identity_id: str = ""
+    concurrency: int = 8
+    expected_max_successes: int = 1
+
+
+class CorsProbe(BaseModel):
+    """Read-only cookie-authenticated endpoint used to prove credentialed CORS exposure."""
+
+    request: ApiOp
+    identity_id: str = ""
+    untrusted_origin: str = "https://t3.invalid"
+
+
+class ObjectFactory(BaseModel):
+    """Create, read and clean up a disposable object owned by a configured test identity."""
+
+    id: str
+    object_type: str = "object"
+    create: ApiOp
+    create_identity_id: str = ""
+    id_path: str = "id"  # dotted JSON path to the new object id in the create response
+    read: ApiOp | None = None
+    cleanup: ApiOp | None = None
+    cleanup_identity_id: str = ""
+
+
+class WritePolicy(BaseModel):
+    """Operational guard for state-changing requests outside an owned lab fixture."""
+
+    enabled: bool = False
+    allowed_operations: list[str] = Field(default_factory=list)  # "POST /api/objects", "DELETE /api/objects/*"
+    max_writes_per_run: int = 20
+    approval_token_env: str | None = None
+
+
 class Lifecycle(BaseModel):
     managed: str | None = None  # "lab:<service>" -> internal lab manager
     start: str | None = None  # shell commands for external products
@@ -189,6 +236,11 @@ class ServiceSpec(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)  # values may use ${ENV}
     auth: AuthSpec | None = None
     identities: list[IdentitySpec] = Field(default_factory=list)
+    business_logic: list[BusinessLogicProbe] = Field(default_factory=list)
+    cors_probe: CorsProbe | None = None
+    cleanup_paths: list[str] = Field(default_factory=list)
+    object_factories: list[ObjectFactory] = Field(default_factory=list)
+    write_policy: WritePolicy = Field(default_factory=WritePolicy)
     verify_tls: bool | None = None  # None: off for the lab, on for every other environment
     ca_bundle: str | None = None
     client_cert: str | None = None  # mTLS
@@ -331,6 +383,37 @@ class TargetProfile(BaseModel):
         for rule in self.source.context_rules:
             if fnmatch.fnmatch(s, "*" + rule.glob) or fnmatch.fnmatch(path.name, rule.glob):
                 return rule.context
+        # Automatic fallback based on path relative to the target's source root (never matching /tmp/pytest-...)
+        rel: Path | None = None
+        try:
+            rp = path.resolve()
+            for root in self.source_dirs(settings):
+                try:
+                    rel = rp.relative_to(root.resolve())
+                    break
+                except ValueError:
+                    continue
+        except OSError:
+            rel = None
+        if rel is None:
+            return None
+        dirs = {p.lower() for p in rel.parts[:-1]}
+        fname = rel.name.lower()
+        if (
+            dirs & {"test", "tests", "testing", "__tests__", "spec", "specs", "fixtures", "testdata"}
+            or fnmatch.fnmatch(fname, "test_*.py")
+            or fnmatch.fnmatch(fname, "*_test.py")
+            or fnmatch.fnmatch(fname, "*_test.go")
+            or fnmatch.fnmatch(fname, "*.test.js")
+            or fnmatch.fnmatch(fname, "*.spec.js")
+            or fnmatch.fnmatch(fname, "*.test.ts")
+            or fnmatch.fnmatch(fname, "*.spec.ts")
+        ):
+            return "test_code"
+        if dirs & {"docs", "doc", "examples", "example", "samples", "sample"}:
+            return "teaching_demo"
+        if dirs & {"vendor", "third_party"}:
+            return "vendored"
         return None
 
     def source_hash(self, settings: Settings | None = None) -> str | None:
@@ -351,6 +434,9 @@ def _profile_files(settings: Settings) -> list[Path]:
         files += sorted(f for f in settings.targets_dir.glob("*.yaml") if not f.name.startswith("_"))
     if settings.lab_build.exists():
         files += sorted(settings.lab_build.glob("*/target.yaml"))
+    adhoc = settings.root / "workspace" / "targets"  # profiles created from targets named in a prompt
+    if adhoc.exists():
+        files += sorted(f for f in adhoc.glob("*.yaml") if not f.name.startswith("_"))
     return files
 
 

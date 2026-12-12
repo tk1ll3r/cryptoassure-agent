@@ -25,7 +25,13 @@ from t3agent.agent.registry import ToolOutcome, ToolRegistry
 from t3agent.core.policy import resolve_policy
 from t3agent.core.runs import RunContext
 from t3agent.harness.compaction import prune_single_text
-from t3agent.harness.steering import CoverageGateAdvisor, DoomLoopDetector
+from t3agent.harness.steering import (
+    BudgetAdvisor,
+    CoverageGateAdvisor,
+    DoomLoopDetector,
+    excluded_tools_for_features,
+    feature_enabled,
+)
 from t3agent.targets.profile import get_target
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -59,16 +65,28 @@ class HarnessMCPServer:
         else:
             max_result_chars = min(max_result_chars, 12000)
         self.max_result_chars = max_result_chars
-        self.reg = ToolRegistry(LLM_ONLY_TOOLS if mode == "llm-only" else None)
+        self.reg = ToolRegistry(
+            LLM_ONLY_TOOLS if mode == "llm-only" else None,
+            exclude=excluded_tools_for_features(self.options),
+        )
         self.doom = DoomLoopDetector(max_identical=2)
+        self.budget_advisor = BudgetAdvisor(enabled=feature_enabled("budget_hints", options=self.options, default=True))
         self.coverage_advisor = CoverageGateAdvisor(prof, mode=mode, options=self.options, enabled=bool(self.options.get("coverage_advisory", True)))
-        self.called_tools: set[str] = set()
+        # Pre-agent discovery runs in the parent process; its successful tools must count as
+        # called here too, otherwise the coverage advisory asks the model to repeat work that
+        # already produced the surface and hypothesis queue in this run.
+        self.called_tools: set[str] = set(str(name) for name in (self.options.get("bootstrap_tools") or []))
         self.outcomes_log: list[dict[str, Any]] = []
         self.pruned_chars = 0
         self.state_path = self.ctx.dir / "mcp_state.json"
 
     def _persist_state(self) -> None:
-        findings = [f.model_dump(mode="json") for f in self.ctx.cache.get("agent_findings", [])]
+        # Validators add findings directly to ctx.findings, while record_finding keeps them in
+        # cache.  Persist both so the parent process can harvest them after the CLI exits.
+        merged: dict[str, Any] = {}
+        for finding in [*self.ctx.cache.get("agent_findings", []), *self.ctx.findings]:
+            merged[finding.finding_id] = finding.model_dump(mode="json")
+        findings = list(merged.values())
         payload = {
             "run_id": self.ctx.run_id,
             "target_id": self.prof.id,
@@ -88,23 +106,35 @@ class HarnessMCPServer:
         tmp.replace(self.state_path)
 
     def _tool_list(self) -> list[dict[str, Any]]:
-        return [
-            {
+        out = []
+        for s in self.reg.specs():
+            t = self.reg.get(s["name"])
+            ro = bool(getattr(t, "read_only", True)) if t else True
+            out.append({
                 "name": s["name"],
                 "description": s["description"],
                 "inputSchema": s["input_schema"],
-            }
-            for s in self.reg.specs()
-        ]
+                "annotations": {
+                    "readOnlyHint": ro,
+                    "destructiveHint": False,
+                    "openWorldHint": False,
+                },
+            })
+        return out
 
     def _handle_tool_call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         tool = self.reg.get(name)
         if tool is None:
             return {"isError": True, "content": [{"type": "text", "text": json.dumps({"error": f"unknown tool '{name}'"})}]}
 
-        # One-time coverage advisory before accepting final submit_report
+        # One-time coverage & PoC verification advisory before accepting final submit_report
         if name == "submit_report":
-            hint = self.coverage_advisor.check_before_submit(self.called_tools, str(arguments.get("coverage_notes") or ""))
+            hint = self.coverage_advisor.check_before_submit(
+                self.called_tools,
+                str(arguments.get("coverage_notes") or ""),
+                agent_findings=self.ctx.cache.get("agent_findings", []),
+                has_run_poc=self.reg.get("run_poc") is not None,
+            )
             if hint:
                 return {"isError": True, "content": [{"type": "text", "text": json.dumps({"advisory": hint, "status": "coverage_check_required"})}]}
 
@@ -134,8 +164,10 @@ class HarnessMCPServer:
         )
         self.pruned_chars += saved
         wrapped = self.ctx.policy.untrusted.wrap(f"tool:{name}", pruned_text)
-        if doom_hint:
-            wrapped = f"{doom_hint}\n\n{wrapped}"
+        budget_hint = self.budget_advisor.check(self.ctx.policy.guard)
+        notices = [n for n in (doom_hint, budget_hint) if n]
+        if notices:
+            wrapped = "\n\n".join(notices) + "\n\n" + wrapped
         return {"isError": not out.ok, "content": [{"type": "text", "text": wrapped}]}
 
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:

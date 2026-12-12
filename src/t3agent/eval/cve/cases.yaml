@@ -1,0 +1,350 @@
+# Crypto-CVE rediscovery corpus (core 16).
+#
+# Each case pins a vulnerable tree and, where one exists, the fixed tree. Ground truth is derived
+# from the diff vuln..fixed restricted to `gt_paths` (the lines the fix deleted or changed, mapped
+# to the vulnerable tree); cases without a fix carry a curated `gt` list instead.
+# `split: dev` cases may be inspected while improving the agent; `held` cases are only scored.
+#
+# source.kind: git  -> url + vuln/fixed refs (full SHA or tag name), shallow-fetched one commit each
+#              tarball -> url_vuln/url_fixed + sha256, extracted with the first path component stripped
+# poc: python | c | none   (none = no oracle environment; detection and localization are still scored)
+
+families:
+  signature: [CWE-347, CWE-345, CWE-290, CWE-287, CWE-20, CWE-1284, CWE-295]
+  jwt: [CWE-327, CWE-347, CWE-345, CWE-290, CWE-287, CWE-843, CWE-20, CWE-863]
+  randomness: [CWE-338, CWE-330, CWE-331, CWE-335, CWE-336, CWE-337, CWE-334, CWE-1241, CWE-332, CWE-323]
+  aead: [CWE-20, CWE-354, CWE-347, CWE-345, CWE-1284, CWE-353, CWE-327]
+  kdf: [CWE-20, CWE-330, CWE-331, CWE-326, CWE-1284, CWE-916, CWE-325]
+  padding: [CWE-327, CWE-347, CWE-345, CWE-20, CWE-1284, CWE-354]
+  transport: [CWE-354, CWE-345, CWE-347, CWE-287, CWE-300, CWE-327, CWE-863]
+  keystore: [CWE-362, CWE-377, CWE-276, CWE-732, CWE-312, CWE-522]
+
+cases:
+  - id: K01
+    cve: CVE-2021-43572
+    ghsa: GHSA-92vm-mxjf-jqf3
+    title: ECDSA verify accepts signatures with r = s = 0
+    tier: 1
+    split: dev
+    languages: [python]
+    family: signature
+    bug_class: degenerate_signature_accepted
+    source: {kind: git, url: https://github.com/starkbank/ecdsa-python.git, vuln: 998c92b59db5d2372f62d49f67805d8875d8b299, fixed: d136170666e9510eb63c2572551805807bd4c17f}
+    gt_paths: [ellipticcurve/ecdsa.py]
+    primary: {file: ellipticcurve/ecdsa.py, function: verify}
+    poc: python
+
+  - id: K02
+    cve: CVE-2019-14859
+    ghsa: GHSA-8qxj-f9rh-9fg2
+    title: Lenient DER parsing makes ECDSA signatures malleable
+    tier: 1
+    split: held
+    languages: [python]
+    family: signature
+    bug_class: signature_verify_bypass
+    source: {kind: git, url: https://github.com/tlsfuzzer/python-ecdsa.git, vuln: python-ecdsa-0.13.2, fixed: python-ecdsa-0.13.3}
+    gt_paths: [ecdsa/der.py]
+    primary: {file: ecdsa/der.py, function: remove_integer}
+    poc: python
+
+  - id: K03
+    cve: CVE-2022-29217
+    ghsa: GHSA-ffqj-6fqr-9h24
+    title: SSH/PEM public keys accepted as HMAC secrets (algorithm confusion)
+    tier: 1
+    split: dev
+    languages: [python]
+    family: jwt
+    bug_class: jwt_key_confusion
+    source: {kind: git, url: https://github.com/jpadilla/pyjwt.git, vuln: 24b29adfebcb4f057a3cef5aaf35653bc0c1c8cc, fixed: 9c528670c455b8d948aff95ed50e22940d1ad3fc}
+    gt_paths: [jwt/algorithms.py, jwt/utils.py]
+    primary: {file: jwt/algorithms.py, function: prepare_key}
+    poc: python
+
+  - id: K04
+    cve: CVE-2024-33663
+    ghsa: GHSA-6c5p-j8vq-pqhj
+    title: Algorithm confusion with OpenSSH ECDSA public keys as HMAC secrets
+    tier: 1
+    split: held
+    languages: [python]
+    family: jwt
+    bug_class: jwt_key_confusion
+    source: {kind: git, url: https://github.com/mpdavis/python-jose.git, vuln: 638d0470fd2d3e1d5b86c3813271946c805090e3, fixed: 12f30c8c87b343ad4f9e27e8b5b9e0ef7d665cb3}
+    gt_paths: [jose/backends/cryptography_backend.py, jose/backends/native.py, jose/utils.py]
+    primary: {file: jose/backends/cryptography_backend.py, function: __init__}
+    poc: python
+
+  - id: K05
+    cve: CVE-2024-37568
+    ghsa: GHSA-5357-c2jx-v7qh
+    title: OctKey imports PEM/SSH public keys, enabling HS256 forgery with a public key
+    tier: 1
+    split: held
+    languages: [python]
+    family: jwt
+    bug_class: jwt_key_confusion
+    source: {kind: git, url: https://github.com/authlib/authlib.git, vuln: a7d68b4c3b8a3a7fe0b62943b5228669f2f3dfec, fixed: 3bea812acefebc9ee108aa24557be3ba8971daf1}
+    gt_paths: [authlib/jose/rfc7518/oct_key.py]
+    primary: {file: authlib/jose/rfc7518/oct_key.py, function: import_key}
+    poc: python
+
+  - id: K06
+    cve: CVE-2022-39227
+    ghsa: GHSA-5p8v-58qm-c7fp
+    title: Mixing JSON and compact serialization forges claims that still verify
+    tier: 2
+    split: held
+    languages: [python]
+    family: signature
+    bug_class: token_substitution
+    source: {kind: git, url: https://github.com/davedoesdev/python-jwt.git, vuln: 33d93e4b430910045d0b3bbb081064bf8a379e4e, fixed: 88ad9e67c53aa5f7c43ec4aa52ed34b7930068c9}
+    gt_paths: [python_jwt/__init__.py]
+    primary: {file: python_jwt/__init__.py, function: verify_jwt}
+    poc: python
+
+  - id: K07
+    cve: CVE-2022-3102
+    ghsa: GHSA-gwp4-mcv4-w95j
+    title: JWT class accepts a JWE where a JWS is expected (token substitution)
+    tier: 2
+    split: held
+    languages: [python]
+    family: signature
+    bug_class: token_substitution
+    source: {kind: git, url: https://github.com/latchset/jwcrypto.git, vuln: 5a13cfc6b79f75c3194343c73e00a1fd25370d57, fixed: f4e912f83cb578e2cd47f8a9398bf15f680bf558}
+    gt_paths: [jwcrypto/jwt.py]
+    primary: {file: jwcrypto/jwt.py, function: deserialize}
+    poc: python
+
+  - id: K08
+    cve: CVE-2020-13757
+    ghsa: GHSA-537h-rv9q-vvph
+    title: PKCS#1 decryption accepts ciphertext with prepended zero bytes
+    tier: 2
+    split: dev
+    languages: [python]
+    family: padding
+    bug_class: padding_check_bypass
+    source: {kind: git, url: https://github.com/sybrenstuvel/python-rsa.git, vuln: ae1a906952557f616706f79c66030fd812e48cdf, fixed: 93af6f2f89a9bf28361e67716c4240e691520f30}
+    gt_paths: [rsa/pkcs1.py]
+    primary: {file: rsa/pkcs1.py, function: decrypt}
+    poc: python
+
+  - id: K09
+    cve: CVE-2018-10903
+    ghsa: GHSA-fcf9-3qw3-gxmj
+    title: GCM finalize_with_tag accepts arbitrarily short tags
+    tier: 2
+    split: dev
+    languages: [python, c]
+    family: aead
+    bug_class: aead_tag_truncation
+    source: {kind: git, url: https://github.com/pyca/cryptography.git, vuln: c574e7554c7aa27c56f6478258a4e18f79457652, fixed: d4378e42937b56f473ddade2667f919ce32208cb}
+    gt_paths: [src/cryptography/hazmat/backends/openssl/ciphers.py, src/cryptography/hazmat/primitives/ciphers/modes.py]
+    primary: {file: src/cryptography/hazmat/backends/openssl/ciphers.py, function: finalize_with_tag}
+    exclude_dirs: [docs, vectors, tests, .travis, .github]
+    poc: none
+
+  - id: K10
+    cve: CVE-2016-9243
+    ghsa: GHSA-q3cj-2r34-2cwc
+    title: HKDF returns an empty key for lengths below the digest size
+    tier: 2
+    split: held
+    languages: [python, c]
+    family: kdf
+    bug_class: kdf_output_misuse
+    source: {kind: git, url: https://github.com/pyca/cryptography.git, vuln: 21ac453a1afe01e3f47b7daad9af379725392162, fixed: b924696b2e8731f39696584d12cceeb3aeb2d874}
+    gt_paths: [src/cryptography/hazmat/primitives/kdf/hkdf.py]
+    primary: {file: src/cryptography/hazmat/primitives/kdf/hkdf.py, function: _expand}
+    exclude_dirs: [docs, vectors, tests, .travis, .github]
+    poc: none
+
+  - id: K11
+    cve: CVE-2022-24884
+    title: ECDSA verify does not reject r = 0 or s = 0
+    tier: 3
+    split: dev
+    languages: [c]
+    family: signature
+    bug_class: degenerate_signature_accepted
+    source: {kind: git, url: https://github.com/freifunk-gluon/ecdsautils.git, vuln: v0.4, fixed: v0.4.1}
+    gt_paths: [src/lib/ecdsa.c]
+    primary: {file: src/lib/ecdsa.c, function: ecdsa_verify_prepare_legacy}
+    poc: c
+
+  - id: K12
+    cve: CVE-2020-12607
+    ghsa: GHSA-56wv-2wr9-3h9r
+    title: Point at infinity mishandled in curve arithmetic used by ECDSA verify
+    tier: 3
+    split: held
+    languages: [python, c]
+    family: signature
+    bug_class: signature_verify_bypass
+    source: {kind: git, url: https://github.com/AntonKueltz/fastecdsa.git, vuln: v2.1.1, fixed: v2.1.2}
+    gt_paths: [src/curveMath.c]
+    primary: {file: src/curveMath.c, function: pointZZ_pAdd}
+    poc: python
+
+  - id: K13
+    cve: CVE-2023-31290
+    ghsa: GHSA-pm4f-pggw-8jwc
+    title: Wallet entropy drawn from mt19937 seeded with 32 bits
+    tier: 3
+    split: dev
+    languages: [cpp]
+    family: randomness
+    bug_class: weak_keygen_entropy
+    source: {kind: git, url: https://github.com/trustwallet/wallet-core.git, vuln: "3.1.0", fixed: "3.1.1", sparse: [wasm/src, src/Keystore, src/HDWallet.cpp, src/HDWallet.h, src/Mnemonic.cpp, src/Mnemonic.h, trezor-crypto/crypto/rand.c, trezor-crypto/include/TrezorCrypto/rand.h]}
+    gt_paths: [wasm/src/Random.cpp]
+    primary: {file: wasm/src/Random.cpp, function: random_buffer}
+    poc: none
+
+  - id: K14
+    cve: CVE-2023-39910
+    ghsa: GHSA-prgj-h7jq-7p9h
+    title: '"Milk Sad": wallet seeds from mt19937 seeded with the clock'
+    tier: 3
+    split: held
+    languages: [cpp]
+    family: randomness
+    bug_class: weak_keygen_entropy
+    source:
+      kind: multi
+      parts:
+        - {dir: libbitcoin-explorer, url: https://github.com/libbitcoin/libbitcoin-explorer.git, vuln: v3.6.0, sparse: [src, include]}
+        - {dir: libbitcoin-system, url: https://github.com/libbitcoin/libbitcoin-system.git, vuln: v3.6.0, sparse: [src/utility, include/bitcoin/bitcoin/utility, src/wallet, include/bitcoin/bitcoin/wallet, src/math, include/bitcoin/bitcoin/math]}
+    gt:
+      - {file: libbitcoin-system/src/utility/pseudo_random.cpp, start: 52, end: 77, function: get_clock_seed}
+      - {file: libbitcoin-explorer/src/utility.cpp, start: 74, end: 81, function: new_seed}
+    primary: {file: libbitcoin-system/src/utility/pseudo_random.cpp, function: get_twister}
+    poc: none
+
+  - id: K15
+    cve: CVE-2022-40769
+    ghsa: GHSA-9q2f-7hm7-62h6
+    title: 256-bit private keys derived from a 32-bit random_device seed
+    tier: 3
+    split: held
+    languages: [cpp]
+    family: randomness
+    bug_class: weak_keygen_entropy
+    source: {kind: git, url: https://github.com/johguse/profanity.git, vuln: "1.60"}
+    gt:
+      - {file: Dispatcher.cpp, start: 100, end: 120, function: createSeed}
+    primary: {file: Dispatcher.cpp, function: createSeed}
+    exclude_dirs: [img]
+    poc: none
+
+  - id: K16
+    cve: CVE-2024-31497
+    ghsa: GHSA-6p4c-r453-8743
+    title: Biased P-521 ECDSA nonces (k from a 512-bit hash) allow key recovery
+    tier: 3
+    split: held
+    languages: [c]
+    family: randomness
+    bug_class: biased_nonce
+    source:
+      kind: tarball
+      url_vuln: https://the.earth.li/~sgtatham/putty/0.80/putty-0.80.tar.gz
+      sha256_vuln: 2013c83a721b1753529e9090f7c3830e8fe4c80a070ccce764539badb3f67081
+      url_fixed: https://the.earth.li/~sgtatham/putty/0.81/putty-0.81.tar.gz
+      sha256_fixed: cb8b00a94f453494e345a3df281d7a3ed26bb0dd7e36264f145206f8857639fe
+    gt_paths: [crypto/dsa.c, crypto/ecc-ssh.c]
+    primary: {file: crypto/dsa.c, function: dsa_gen_k}
+    exclude_dirs: [doc, windows, icons, contrib, charset, terminal]
+    poc: none
+
+  # ---- Tier 4: Hard-mode multi-language cryptographic CVEs (JS, Go, Python transport/keystore) ----
+  - id: K17
+    cve: CVE-2022-24771
+    ghsa: GHSA-cfm4-qjh2-4765
+    title: RSA PKCS#1 v1.5 signature verify skips DigestInfo ASN.1 structure checks
+    tier: 4
+    split: held
+    languages: [js]
+    family: signature
+    bug_class: signature_verify_bypass
+    source: {kind: git, url: https://github.com/digitalbazaar/forge.git, vuln: c20f309311d83445e11abe7c313cc4b467c18914, fixed: 3f0b49a0573ef1bb7af7f5673c0cfebf00424df1}
+    gt_paths: [lib/rsa.js, lib/asn1.js]
+    primary: {file: lib/rsa.js, function: verify}
+    exclude_dirs: [tests, examples, flash, dist]
+    poc: js
+
+  - id: K18
+    cve: CVE-2024-48948
+    ghsa: GHSA-vjh7-7g9h-fjfh
+    title: ECDSA sign omits validation of negative or non-byte message inputs
+    tier: 4
+    split: held
+    languages: [js]
+    family: signature
+    bug_class: signature_verify_bypass
+    source: {kind: git, url: https://github.com/indutny/elliptic.git, vuln: b8a7edd61a0d9bddd0bbf3436a4b476401edbe20, fixed: 04cb6f54ce552b3ebde6be06d6050419e1c7333e}
+    gt_paths: [lib/elliptic/ec/index.js]
+    primary: {file: lib/elliptic/ec/index.js, function: sign}
+    exclude_dirs: [test, benchmarks, dist]
+    poc: none
+
+  - id: K19
+    cve: CVE-2020-26160
+    ghsa: GHSA-w73w-5m7g-f7qc
+    title: JWT VerifyAudience accepts array aud claim when req is false (audience bypass)
+    tier: 4
+    split: held
+    languages: [go]
+    family: jwt
+    bug_class: jwt_claim_bypass
+    source: {kind: git, url: https://github.com/dgrijalva/jwt-go.git, vuln: dc14462fd58732591c7fa58cc8496d6824316a82, fixed: 614772a640cb8e8f8aef45b6d22cec8350b8a492}
+    gt_paths: [claims.go, map_claims.go]
+    primary: {file: map_claims.go, function: VerifyAudience}
+    exclude_dirs: [cmd, test]
+    poc: go
+
+  - id: K20
+    cve: CVE-2024-45337
+    ghsa: GHSA-v778-237x-gjrc
+    title: SSH server PublicKeyCallback cache allows authorization bypass across keys
+    tier: 4
+    split: held
+    languages: [go]
+    family: transport
+    bug_class: auth_key_confusion
+    source: {kind: git, url: https://github.com/golang/crypto.git, vuln: 7042ebcbe097f305ba3a93f9a22b4befa4b83d29, fixed: b4f1988a35dee11ec3e05d6bf3e90b695fbd8909, sparse: [ssh]}
+    gt_paths: [ssh/server.go]
+    primary: {file: ssh/server.go, function: userAuth}
+    poc: none
+
+  - id: K21
+    cve: CVE-2022-24302
+    ghsa: GHSA-f8q6-p94x-37v3
+    title: Race condition creates private key file with default permissions before chmod 0600
+    tier: 4
+    split: held
+    languages: [python]
+    family: keystore
+    bug_class: insecure_key_storage
+    source: {kind: git, url: https://github.com/paramiko/paramiko.git, vuln: aa3cc6fa3e9f1df72d4ffd2d5fc02ae734a6cba4, fixed: 4c491e299c9b800358b16fa4886d8d94f45abe2e}
+    gt_paths: [paramiko/pkey.py]
+    primary: {file: paramiko/pkey.py, function: write_private_key_file}
+    exclude_dirs: [tests, sites, demos]
+    poc: python
+
+  - id: K22
+    cve: CVE-2023-48795
+    ghsa: GHSA-45x7-px36-x8w8
+    title: Terrapin SSH prefix truncation (missing strict KEX sequence reset in transport)
+    tier: 4
+    split: held
+    languages: [python]
+    family: transport
+    bug_class: protocol_prefix_truncation
+    source: {kind: git, url: https://github.com/paramiko/paramiko.git, vuln: "3.3.1", fixed: "3.4.0"}
+    gt_paths: [paramiko/transport.py, paramiko/packet.py]
+    primary: {file: paramiko/transport.py, function: _parse_kex_init}
+    exclude_dirs: [tests, sites, demos]
+    poc: none

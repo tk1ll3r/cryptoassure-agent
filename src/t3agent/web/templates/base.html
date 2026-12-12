@@ -1,251 +1,182 @@
-<!doctype html>
-<html lang="vi" data-theme="dark" data-sidebar="expanded" data-sidebar-mobile="closed">
+{% from "_icons.html" import icon %}<!doctype html>
+<html lang="{{ lang }}" data-theme="{{ 'light' if theme == 'system' else theme }}" data-theme-pref="{{ theme }}" data-sidebar="expanded" data-sidebar-mobile="closed">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{% block title %}CryptoAssure Studio{% endblock %} · CryptoAssure</title>
+  <title>{% block title %}Studio{% endblock %} · CryptoAssure</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <script>
     (function () {
       try {
-        var t = localStorage.getItem("t3_theme");
-        document.documentElement.dataset.theme = t === "light" ? "light" : "dark";
-        var s = localStorage.getItem("t3_sidebar");
-        if (s === "collapsed") document.documentElement.dataset.sidebar = "collapsed";
+        var d = document.documentElement;
+        var pref = localStorage.getItem("t3_theme") || d.getAttribute("data-theme-pref") || "light";
+        var dark = pref === "dark" || (pref === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        d.setAttribute("data-theme-pref", pref);
+        d.setAttribute("data-theme", dark ? "dark" : "light");
+        if (localStorage.getItem("t3_sidebar") === "collapsed") d.setAttribute("data-sidebar", "collapsed");
       } catch (e) {}
     })();
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
   <script id="studio-initial-llm" type="application/json">{{ active_llm | tojson }}</script>
+  <script id="studio-i18n" type="application/json">{{ i18n | tojson }}</script>
 
   <div class="app-shell">
-    <!-- Minimalist DeepSeek × macOS Sidebar -->
-    <aside class="sidebar" aria-label="Điều hướng chính">
-      <div class="sidebar-chrome">
-        <span class="macos-dots" aria-hidden="true">
-          <span class="macos-dot red"></span>
-          <span class="macos-dot amber"></span>
-          <span class="macos-dot green"></span>
-        </span>
-        <button type="button" class="icon-btn" id="sidebar-collapse-btn" aria-label="Thu gọn hoặc mở rộng thanh bên" title="Thu gọn thanh bên">
-          <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2.5"/>
-            <line x1="9" y1="4" x2="9" y2="20"/>
-          </svg>
-        </button>
+    <aside class="sidebar" aria-label="{{ t('nav.aria') }}">
+      <div class="sb-top">
+        <a href="/" class="brand" title="CryptoAssure Studio">
+          <span class="brand-mark">{{ icon("shield-key", 17) }}</span>
+          <span class="brand-name">CryptoAssure</span>
+          <span class="brand-ver mono">v{{ version }}</span>
+        </a>
+        <button type="button" class="icon-btn" id="sidebar-collapse-btn" aria-label="{{ t('nav.collapse') }}" title="{{ t('nav.collapse') }}">{{ icon("panel", 17) }}</button>
       </div>
 
-      <div class="sidebar-head">
-        <a href="/" class="brand-link">
-          <span class="brand-mark" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3l7 3v5c0 5-3.2 8.7-7 10-3.8-1.3-7-5-7-10V6l7-3z"/>
-              <circle cx="12" cy="11" r="2"/>
-              <path d="M12 13v3"/>
-            </svg>
-          </span>
-          <span class="brand-text">
-            <span>CryptoAssure</span>
-            <span class="brand-sub">Studio · v{{ version }}</span>
-          </span>
-        </a>
-      </div>
+      <a href="/" class="sb-new" id="new-session-btn">{{ icon("plus", 16) }}<span class="sb-label">{{ t('nav.new_session') }}</span></a>
 
-      <!-- Primary Actions: New Session + Open & Sync Local Folder -->
-      <div class="sidebar-actions">
-        <a href="/" class="btn-new-session" id="new-session-btn" title="Tạo phiên kiểm toán mới">
-          <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 5v14"/>
-            <path d="M5 12h14"/>
-          </svg>
-          <span class="sidebar-new-label">Phiên mới</span>
-        </a>
-        <button type="button" class="btn-open-folder" data-open-folder-modal aria-label="Mở thư mục trên máy" title="Mở &amp; đồng bộ thư mục khác trên máy">
-          <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-            <line x1="12" y1="11" x2="12" y2="15"/>
-            <line x1="10" y1="13" x2="14" y2="13"/>
-          </svg>
-        </button>
-      </div>
-
-      <!-- Synced Local Workspaces (Shows attached machine folders) -->
-      {% set attached_ws = sidebar_workspaces | selectattr("is_attached") | list %}
-      <div class="sidebar-workspace-box">
-        <div class="workspace-row">
-          <span class="workspace-label">Thư mục đồng bộ ({{ attached_ws|length }})</span>
-          <button type="button" class="icon-btn" style="width:22px;height:22px" data-open-folder-modal aria-label="Thêm thư mục cục bộ" title="Chọn thư mục từ máy">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M12 5v14"/><path d="M5 12h14"/>
-            </svg>
-          </button>
-        </div>
-        {% if attached_ws %}
-          {% for ws in attached_ws[:3] %}
-          <div class="workspace-row">
-            <a href="/?target={{ ws.id }}" class="workspace-name" title="{{ ws.local_path }}">{{ ws.name }}</a>
-            <div style="display:inline-flex;align-items:center;gap:2px;flex-shrink:0">
-              <button type="button" class="icon-btn" style="width:22px;height:22px" data-sync-workspace="{{ ws.id }}" aria-label="Đồng bộ lại {{ ws.name }}" title="Đồng bộ lại thay đổi từ máy">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-          {% endfor %}
-        {% else %}
-          <button type="button" class="btn-ghost small" data-open-folder-modal style="text-align:left;padding:2px 0;border:0;cursor:pointer;color:var(--fg-muted)">
-            + Chọn thư mục từ máy...
-          </button>
-        {% endif %}
-      </div>
-
-      <nav class="sidebar-nav" aria-label="Mục chức năng">
-        <a href="/" class="nav-item {{ 'active' if active_nav == 'studio' else '' }}" title="Studio">
-          <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="4 17 10 11 4 5"/>
-            <line x1="12" y1="19" x2="20" y2="19"/>
-          </svg>
-          <span class="nav-label">Studio</span>
-        </a>
-        <a href="/scan" class="nav-item {{ 'active' if active_nav == 'targets' else '' }}" title="Mục tiêu &amp; quét cấu hình">
-          <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"/>
-            <circle cx="12" cy="12" r="3.5"/>
-          </svg>
-          <span class="nav-label">Mục tiêu &amp; quét</span>
-        </a>
-        <a href="/lab" class="nav-item {{ 'active' if active_nav == 'lab' else '' }}" title="Môi trường lab">
-          <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 3h6"/>
-            <path d="M10 3v6l-5.2 8.7A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-3.3L14 9V3"/>
-            <line x1="8.5" y1="14" x2="15.5" y2="14"/>
-          </svg>
-          <span class="nav-label">Lab môi trường</span>
-        </a>
-        <a href="/policy" class="nav-item {{ 'active' if active_nav == 'policy' else '' }}" title="Chính sách &amp; rào chắn">
-          <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 2l8 4v6c0 5.2-3.4 9.2-8 10-4.6-.8-8-4.8-8-10V6l8-4z"/>
-            <polyline points="9 12 11 14 15 10"/>
-          </svg>
-          <span class="nav-label">Chính sách ({{ policy_mode }})</span>
-        </a>
+      <nav class="sb-nav" aria-label="{{ t('nav.sections') }}">
+        <a href="/scan" class="nav-item {{ 'active' if active_nav == 'targets' else '' }}" {% if active_nav == 'targets' %}aria-current="page"{% endif %} title="{{ t('nav.targets') }}">{{ icon("target", 17) }}<span class="sb-label">{{ t('nav.targets') }}</span></a>
+        <a href="/bench" class="nav-item {{ 'active' if active_nav == 'bench' else '' }}" {% if active_nav == 'bench' %}aria-current="page"{% endif %} title="{{ t('nav.bench') }}">{{ icon("chart", 17) }}<span class="sb-label">{{ t('nav.bench') }}</span></a>
+        <a href="/lab" class="nav-item {{ 'active' if active_nav == 'lab' else '' }}" {% if active_nav == 'lab' %}aria-current="page"{% endif %} title="{{ t('nav.lab') }}">{{ icon("flask", 17) }}<span class="sb-label">{{ t('nav.lab') }}</span></a>
+        <a href="/policy" class="nav-item {{ 'active' if active_nav == 'policy' else '' }}" {% if active_nav == 'policy' %}aria-current="page"{% endif %} title="{{ t('nav.policy') }}">{{ icon("shield", 17) }}<span class="sb-label">{{ t('nav.policy') }}</span><span class="nav-hint mono">{{ policy_mode }}</span></a>
       </nav>
 
-      <div class="sidebar-sessions">
-        <div class="sessions-head">
-          <span>Phiên gần đây</span>
-          <span class="mono">{{ sidebar_runs|length }}</span>
-        </div>
-        <div class="sessions-filter">
-          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <line x1="20" y1="20" x2="16.2" y2="16.2"/>
-          </svg>
-          <input type="search" id="sessions-filter-input" placeholder="Tìm phiên..." aria-label="Lọc phiên gần đây">
-        </div>
-        <div class="session-list">
-          {% for r in sidebar_runs %}
-          <a href="/runs/{{ r.run_id }}"
-             class="session-item {{ 'active' if active_run_id is defined and active_run_id == r.run_id else '' }}"
-             data-search="{{ r.target_id }} {{ r.run_id }} {{ r.mode }} {{ r.gate or r.status }}">
-            <div class="session-row">
-              <span class="session-target">{{ r.target_id }}</span>
-              <span class="session-status">
-                {% if r.status == 'running' %}
-                  <span class="dot pulse"></span><span>Chạy</span>
-                {% elif r.gate == 'PASS' %}
-                  <span class="dot on"></span><span>Pass</span>
-                {% elif r.gate == 'FAIL' %}
-                  <span class="dot danger"></span><span>Fail</span>
-                {% elif r.gate %}
-                  <span class="dot warn"></span><span>Cond</span>
-                {% else %}
-                  <span class="dot off"></span><span>{{ r.status|gate_label }}</span>
-                {% endif %}
-              </span>
+      <div class="sb-section-head">
+        <span class="sb-label">{{ t('nav.workspaces') }}</span>
+        <span class="sb-tools">
+          <button type="button" class="icon-btn sm" id="sessions-search-btn" aria-label="{{ t('nav.search_sessions') }}" title="{{ t('nav.search_sessions') }}" aria-expanded="false">{{ icon("search", 15) }}</button>
+          <button type="button" class="icon-btn sm" id="folders-toggle-all-btn" data-all-collapsed="0" aria-label="{{ t('nav.collapse_all') }}" title="{{ t('nav.collapse_all') }}">{{ icon("collapse-all", 15) }}</button>
+          <div class="menu-anchor">
+            <button type="button" class="icon-btn sm" data-menu="sidebar-add-menu" aria-haspopup="true" aria-expanded="false" aria-label="{{ t('nav.add_folder') }}" title="{{ t('nav.add_folder') }}">{{ icon("folder-plus", 15) }}</button>
+            <div class="menu menu-right sidebar-add-menu" id="sidebar-add-menu" role="menu" hidden>
+              <button type="button" class="menu-item" role="menuitem" data-open-folder-modal>{{ icon("folder", 15) }}<span class="mi-text"><span class="mi-title">{{ t('sidebar.add_local') }}</span><span class="mi-desc">{{ t('sidebar.add_local_desc') }}</span></span></button>
+              <button type="button" class="menu-item" role="menuitem" id="open-new-vfolder-btn">{{ icon("folder-tree", 15) }}<span class="mi-text"><span class="mi-title">{{ t('sidebar.add_group') }}</span><span class="mi-desc">{{ t('sidebar.add_group_desc') }}</span></span></button>
+              <button type="button" class="menu-item" role="menuitem" id="open-add-repo-btn">{{ icon("git", 15) }}<span class="mi-text"><span class="mi-title">{{ t('sidebar.add_repo') }}</span><span class="mi-desc">{{ t('sidebar.add_repo_desc') }}</span></span></button>
             </div>
-            <div class="session-meta mono">
-              <span>{{ r.run_id[-9:] }}</span>
-              <span>·</span>
-              <span>{{ r.mode }}</span>
-              <span>·</span>
-              <span>{{ r.n_findings }}F</span>
-            </div>
-          </a>
-          {% else %}
-          <div class="small muted" style="padding:10px 6px">Chưa có phiên nào.</div>
-          {% endfor %}
-        </div>
+          </div>
+        </span>
+      </div>
+      <div class="sessions-filter" id="sessions-filter" hidden>
+        {{ icon("search", 14) }}
+        <input type="search" id="sessions-filter-input" placeholder="{{ t('nav.search_placeholder') }}" aria-label="{{ t('nav.search_sessions') }}">
       </div>
 
-      <div class="sidebar-foot">
-        <button type="button" class="sidebar-model-btn" data-open-model-picker title="Đổi model ngay lập tức (⌘K)">
+      {% macro render_ws_group(g) %}
+      {% set has_active = active_run_id is defined and (g.sessions | selectattr('run_id', 'equalto', active_run_id) | list | length > 0) %}
+      <div class="ws-group" data-folder-key="ws:{{ g.target_id }}" data-target-id="{{ g.target_id }}" data-has-active="{{ '1' if has_active else '0' }}">
+        <div class="ws-row">
+          <button type="button" class="ws-toggle" data-toggle-folder="ws:{{ g.target_id }}" aria-expanded="true" aria-label="{{ t('sidebar.toggle_folder') }}">
+            {{ icon("chevron-right", 13, "ws-chev") }}
+          </button>
+          <a href="/?target={{ g.target_id }}" class="ws-link" title="{{ g.local_path or g.target_id }}">
+            <span class="ws-ico-closed">{{ icon("folder", 15) }}</span>
+            <span class="ws-ico-open">{{ icon("folder-open", 15) }}</span>
+            <span class="ws-name">{{ g.name }}</span>
+          </a>
+          {% if g.pinned %}<span class="ws-pin-mark" title="{{ t('sidebar.pinned') }}">{{ icon("pin", 11) }}</span>{% endif %}
+          {% if g.sessions|length > 0 %}<span class="ws-count tabular">{{ g.sessions|length }}</span>{% endif %}
+          <span class="ws-hover-actions">
+            <a href="/?target={{ g.target_id }}" class="icon-btn xs" title="{{ t('sidebar.new_in_folder') }}" aria-label="{{ t('sidebar.new_in_folder') }}">{{ icon("plus", 12) }}</a>
+            <button type="button" class="icon-btn xs" data-ws-menu-btn="{{ g.target_id }}" data-ws-name="{{ g.name }}" data-ws-attached="{{ '1' if g.is_attached else '0' }}" data-ws-pinned="{{ '1' if g.pinned else '0' }}" aria-label="{{ t('run.more') }}" title="{{ t('run.more') }}">{{ icon("dots", 12) }}</button>
+          </span>
+        </div>
+        {% if g.sessions %}
+        <div class="ws-children">
+          {% for s in g.sessions %}
+          <div class="session-row {{ 'session-extra' if loop.index0 >= 6 else '' }}" data-search="{{ s.title }} {{ g.target_id }} {{ g.name }} {{ s.run_id }} {{ s.gate or s.status }}">
+            <a href="/runs/{{ s.run_id }}" class="session-item {{ 'active' if active_run_id is defined and active_run_id == s.run_id else '' }}"
+               {% if active_run_id is defined and active_run_id == s.run_id %}aria-current="page"{% endif %}
+               data-search="{{ s.title }} {{ g.target_id }} {{ s.run_id }} {{ s.gate or s.status }}" title="{{ s.title }}">
+              <span class="session-title">{{ s.title }}</span>
+              <span class="session-side">
+                {% if s.status == 'running' %}<span class="dot pulse" title="{{ t('status.running') }}"></span>
+                {% elif s.gate == 'FAIL' %}<span class="dot danger" title="Fail"></span>
+                {% elif s.gate == 'PASS' %}<span class="dot on" title="Pass"></span>
+                {% elif s.gate %}<span class="dot warn" title="Conditional"></span>
+                {% elif s.status in ('error', 'interrupted', 'cancelled') %}<span class="dot off" title="{{ t('status.' ~ s.status) }}"></span>{% endif %}
+                <span class="session-time">{{ s.rel }}</span>
+              </span>
+            </a>
+            {% if s.status != 'running' %}
+            <button type="button" class="icon-btn xs session-del-btn" data-delete-run="{{ s.run_id }}" title="{{ t('sidebar.delete_run') }}" aria-label="{{ t('sidebar.delete_run') }}">{{ icon("trash", 12) }}</button>
+            {% endif %}
+          </div>
+          {% endfor %}
+          {% if g.sessions|length > 6 %}
+          <button type="button" class="ws-more-btn" data-expand-more="ws:{{ g.target_id }}" data-more-count="{{ g.sessions|length - 6 }}">{{ t('sidebar.show_more', n=g.sessions|length - 6) }}</button>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% endmacro %}
+
+      <div class="session-groups" id="sidebar-session-groups">
+        {% for vf in sidebar_folders %}
+        <div class="ws-group vf-group" data-folder-key="vf:{{ vf.id }}" data-vfolder-id="{{ vf.id }}">
+          <div class="ws-row vf-row">
+            <button type="button" class="ws-toggle" data-toggle-folder="vf:{{ vf.id }}" aria-expanded="true" aria-label="{{ t('sidebar.toggle_folder') }}">
+              {{ icon("chevron-right", 13, "ws-chev") }}
+            </button>
+            <span class="ws-link vf-title-wrap">
+              {{ icon("folder-tree", 15) }}
+              <span class="ws-name">{{ vf.name }}</span>
+            </span>
+            <span class="ws-count tabular">{{ vf.groups|length }}</span>
+            <span class="ws-hover-actions">
+              <button type="button" class="icon-btn xs" data-rename-vfolder="{{ vf.id }}" data-vfolder-name="{{ vf.name }}" title="{{ t('sidebar.rename_folder') }}" aria-label="{{ t('sidebar.rename_folder') }}">{{ icon("edit", 12) }}</button>
+              <button type="button" class="icon-btn xs" data-delete-vfolder="{{ vf.id }}" data-vfolder-name="{{ vf.name }}" title="{{ t('sidebar.delete_folder') }}" aria-label="{{ t('sidebar.delete_folder') }}">{{ icon("trash", 12) }}</button>
+            </span>
+          </div>
+          <div class="ws-children vf-children">
+            {% for g in vf.groups %}
+              {{ render_ws_group(g) }}
+            {% else %}
+              <div class="sb-empty vf-empty">{{ t('sidebar.group_empty') }}</div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+
+        {% for g in sidebar_groups %}
+          {{ render_ws_group(g) }}
+        {% endfor %}
+
+        {% if not sidebar_groups and not sidebar_folders %}
+        <div class="sb-empty">{{ t('nav.no_sessions') }}</div>
+        {% endif %}
+      </div>
+      <div class="menu ws-context-menu" id="ws-context-menu" role="menu" hidden></div>
+      <script id="studio-sidebar-folders" type="application/json">{{ sidebar_folders | tojson }}</script>
+      <div class="sidebar-resizer" id="sidebar-resizer" aria-hidden="true"></div>
+
+      <div class="sb-foot">
+        <button type="button" class="sidebar-model-btn" data-open-model-picker title="{{ t('model.switch_hint') }}">
           <span class="dot {{ 'on' if active_llm.ok else 'warn' }}" data-active-model-dot></span>
           <span class="sidebar-model-meta">
             <span class="sidebar-model-name" data-active-model-conn>{{ active_llm.connection }}</span>
             <span class="sidebar-model-sub mono" data-active-model-name>{{ active_llm.model }} ({{ active_llm.effort }})</span>
           </span>
-          <span class="kbd sidebar-model-meta" style="flex:0 0 auto">⌘K</span>
+          <span class="kbd" data-shortcut="k">⌘K</span>
         </button>
-
-        <div class="sidebar-foot-row">
-          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Chuyển đổi giao diện sáng tối">
-            <svg class="ico-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4"/>
-              <line x1="12" y1="2" x2="12" y2="4"/>
-              <line x1="12" y1="20" x2="12" y2="22"/>
-              <line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/>
-              <line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/>
-              <line x1="2" y1="12" x2="4" y2="12"/>
-              <line x1="20" y1="12" x2="22" y2="12"/>
-              <line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/>
-              <line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>
-            </svg>
-            <svg class="ico-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-            </svg>
-            <span class="sidebar-theme-label">Giao diện sáng</span>
+        <div class="sb-foot-row">
+          <button type="button" class="foot-btn" id="settings-btn" aria-label="{{ t('settings.title') }}">{{ icon("gear", 15) }}<span class="sb-label">{{ t('settings.title') }}</span></button>
+          <button type="button" class="icon-btn" id="theme-toggle" aria-label="{{ t('theme.toggle') }}" title="{{ t('theme.toggle') }}">
+            <span class="ico-sun">{{ icon("sun", 15) }}</span><span class="ico-moon">{{ icon("moon", 15) }}</span>
           </button>
         </div>
       </div>
     </aside>
     <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
 
-    <!-- Main Content Stage -->
     <div class="stage">
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" class="icon-btn bordered mobile-menu-btn" id="mobile-menu-btn" aria-label="Mở menu điều hướng">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="3" y1="6" x2="21" y2="6"/>
-              <line x1="3" y1="12" x2="21" y2="12"/>
-              <line x1="3" y1="18" x2="21" y2="18"/>
-            </svg>
-          </button>
-          {% block topbar_left %}
-          <span class="topbar-title">CryptoAssure Studio</span>
-          {% endblock %}
+          <button type="button" class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="{{ t('nav.open_menu') }}">{{ icon("menu", 18) }}</button>
+          {% block topbar_left %}{% endblock %}
         </div>
-        <div class="topbar-right">
-          {% block topbar_right %}
-          <button type="button" class="btn btn-sm" data-open-folder-modal title="Mở &amp; đồng bộ thư mục khác trên máy">
-            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-            </svg>
-            Mở thư mục
-          </button>
-          <button type="button" class="model-pill-btn" data-open-model-picker title="Đổi model ngay lập tức (⌘K)">
-            <span class="dot {{ 'on' if active_llm.ok else 'warn' }}" data-active-model-dot></span>
-            <span class="mono" data-active-model-label>{{ active_llm.connection }} · {{ active_llm.model }}</span>
-            <span class="kbd">⌘K</span>
-          </button>
-          {% endblock %}
-        </div>
+        <div class="topbar-right">{% block topbar_right %}{% endblock %}</div>
       </header>
 
       {% block main %}
@@ -258,76 +189,115 @@
     </div>
   </div>
 
-  <!-- Shared Modal: Local Machine Folder Sync Picker (macOS Finder Style) -->
-  <div class="modal-backdrop" id="folder-modal" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title" aria-hidden="true">
-    <div class="modal-panel" style="max-width:640px">
+  <!-- Folder picker -->
+  <div class="modal-backdrop" id="folder-modal" aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title" style="--panel-w:660px">
       <div class="modal-head">
         <div>
-          <h2 id="folder-modal-title">Mở &amp; đồng bộ thư mục từ máy</h2>
-          <div class="small muted">Liên kết trực tiếp mã nguồn cục bộ để kiểm toán theo thời gian thực (không sao chép file).</div>
+          <h2 id="folder-modal-title">{{ t('folder.title') }}</h2>
+          <div class="small muted">{{ t('folder.subtitle') }}</div>
         </div>
-        <button type="button" class="icon-btn" data-close-modal="folder-modal" aria-label="Đóng hộp thoại">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <button type="button" class="icon-btn" data-close-modal="folder-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
       </div>
       <div class="modal-body">
-        <div style="display:flex;gap:6px;flex-wrap:wrap" id="folder-quick-roots"></div>
-
-        <div style="display:flex;gap:6px;align-items:center">
-          <button type="button" class="btn btn-sm" id="folder-up-btn" title="Lên thư mục cha">Lên trên</button>
-          <input type="text" class="input mono" id="folder-path-input" style="flex:1;height:30px;font-size:12.5px" placeholder="/đường/dẫn/tới/thư-mục-dự-án" aria-label="Đường dẫn thư mục trên máy">
-          <button type="button" class="btn btn-sm" id="folder-go-btn">Đi tới</button>
+        <div class="row-between">
+          <div class="row-wrap" id="folder-quick-roots"></div>
+          <button type="button" class="btn btn-sm" id="folder-mkdir-toggle">{{ icon("folder-plus", 14) }}{{ t('folder.new_sub') }}</button>
         </div>
-
-        <div class="folder-browser-list" id="folder-browser-list">
-          <div class="small muted" style="padding:14px">Đang tải danh sách thư mục trên máy...</div>
+        <div class="row-gap" id="folder-mkdir-row" hidden>
+          <input type="text" class="input grow" id="folder-mkdir-input" placeholder="{{ t('folder.new_sub_ph') }}" aria-label="{{ t('folder.new_sub') }}">
+          <button type="button" class="btn btn-primary btn-sm" id="folder-mkdir-create-btn">{{ t('folder.create') }}</button>
+          <button type="button" class="btn btn-sm" id="folder-mkdir-cancel-btn">{{ t('common.cancel') }}</button>
         </div>
-
+        <div class="row-gap">
+          <button type="button" class="btn btn-sm" id="folder-up-btn">{{ t('folder.up') }}</button>
+          <input type="text" class="input mono grow" id="folder-path-input" placeholder="/path/to/project" aria-label="{{ t('folder.path') }}">
+          <button type="button" class="btn btn-sm" id="folder-go-btn">{{ t('folder.go') }}</button>
+        </div>
+        <div class="folder-browser-list" id="folder-browser-list"><div class="small muted pad">{{ t('common.loading') }}</div></div>
         <div class="form-grid">
-          <label class="field">
-            <span>Tên phiên / mục tiêu (tùy chọn)</span>
-            <input class="input" id="folder-name-input" placeholder="Tự lấy theo tên thư mục">
-          </label>
-          <label class="field">
-            <span>URL dịch vụ staging (tùy chọn)</span>
-            <input class="input mono" id="folder-url-input" placeholder="VD: http://127.0.0.1:3000">
-          </label>
+          <label class="field"><span>{{ t('folder.name') }}</span><input class="input" id="folder-name-input" placeholder="{{ t('folder.name_ph') }}"></label>
+          <label class="field"><span>{{ t('folder.url') }}</span><input class="input mono" id="folder-url-input" placeholder="http://127.0.0.1:3000"></label>
         </div>
         <div id="folder-modal-err" class="composer-error" role="alert"></div>
       </div>
       <div class="modal-foot">
-        <span class="small muted mono" id="folder-selected-hint">Chưa chọn thư mục</span>
-        <div style="display:flex;gap:8px">
-          <button type="button" class="btn btn-sm" data-close-modal="folder-modal">Hủy</button>
-          <button type="button" class="btn btn-primary btn-sm" id="folder-attach-btn">Đồng bộ &amp; mở phiên mới</button>
+        <span class="small muted mono ellipsis" id="folder-selected-hint">{{ t('folder.none') }}</span>
+        <div class="row-gap">
+          <button type="button" class="btn btn-sm" data-close-modal="folder-modal">{{ t('common.cancel') }}</button>
+          <button type="button" class="btn btn-primary btn-sm" id="folder-attach-btn">{{ t('folder.attach') }}</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Spotlight Modal: Searchable Model & Provider Switcher -->
-  <div class="modal-backdrop" id="model-modal" role="dialog" aria-modal="true" aria-labelledby="model-modal-title" aria-hidden="true">
-    <div class="modal-panel">
+  <!-- Virtual folder group modal -->
+  <div class="modal-backdrop" id="vfolder-modal" aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="vfolder-modal-title" style="--panel-w:440px">
       <div class="modal-head">
         <div>
-          <h2 id="model-modal-title">Chọn provider &amp; model</h2>
-          <div class="small muted">Nhấn chọn model để áp dụng ngay cho lượt lệnh hiện tại · không cần tải lại trang.</div>
+          <h2 id="vfolder-modal-title">{{ t('sidebar.group_modal_title') }}</h2>
+          <div class="small muted">{{ t('sidebar.group_modal_desc') }}</div>
         </div>
-        <button type="button" class="icon-btn" data-close-modal="model-modal" aria-label="Đóng hộp thoại">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <button type="button" class="icon-btn" data-close-modal="vfolder-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
+      </div>
+      <form id="vfolder-form">
+        <input type="hidden" id="vfolder-id-input" value="">
+        <div class="modal-body">
+          <label class="field">
+            <span>{{ t('sidebar.group_name') }}</span>
+            <input class="input" id="vfolder-name-input" required maxlength="64" placeholder="{{ t('sidebar.group_name_ph') }}">
+          </label>
+          <div id="vfolder-modal-err" class="composer-error" role="alert"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-sm" data-close-modal="vfolder-modal">{{ t('common.cancel') }}</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="vfolder-save-btn">{{ t('sidebar.group_save') }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add GitHub repo / URL workspace modal -->
+  <div class="modal-backdrop" id="add-repo-modal" aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="add-repo-modal-title" style="--panel-w:520px">
+      <div class="modal-head">
+        <div>
+          <h2 id="add-repo-modal-title">{{ t('sidebar.add_repo') }}</h2>
+          <div class="small muted">{{ t('sidebar.add_repo_modal_desc') }}</div>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="add-repo-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
+      </div>
+      <form id="add-repo-form">
+        <div class="modal-body">
+          <label class="field">
+            <span>{{ t('sidebar.repo_spec') }}</span>
+            <input class="input mono" id="add-repo-spec-input" required placeholder="github.com/starkbank/ecdsa-python@v2.0.0">
+          </label>
+          <div id="add-repo-err" class="composer-error" role="alert"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-sm" data-close-modal="add-repo-modal">{{ t('common.cancel') }}</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="add-repo-save-btn">{{ t('sidebar.repo_add_btn') }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Model switcher -->
+  <div class="modal-backdrop" id="model-modal" aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="model-modal-title" style="--panel-w:760px">
+      <div class="modal-head">
+        <div>
+          <h2 id="model-modal-title">{{ t('model.title') }}</h2>
+          <div class="small muted">{{ t('model.subtitle') }}</div>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="model-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
       </div>
       <div class="modal-search">
-        <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-          <circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/>
-        </svg>
-        <input type="search" id="model-search-input" placeholder="Tìm claude-account, gpt-account, gemini-account, deepseek..." aria-label="Tìm provider hoặc model">
-        <label class="small muted" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">
-          Effort
+        {{ icon("search", 15) }}
+        <input type="search" id="model-search-input" placeholder="{{ t('model.search') }}" aria-label="{{ t('model.search') }}">
+        <label class="small muted effort-inline">Effort
           <select id="model-picker-effort" class="select select-sm">
             <option value="off">Off</option>
             <option value="low">Low</option>
@@ -338,90 +308,192 @@
           </select>
         </label>
       </div>
-      <div class="modal-body" id="model-modal-body">
-        <div class="small muted">Đang tải danh sách provider...</div>
-      </div>
+      <div class="modal-body" id="model-modal-body"><div class="small muted">{{ t('common.loading') }}</div></div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-sm" id="open-add-provider-btn">
-          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-          </svg>
-          Thêm provider / tài khoản
-        </button>
-        <button type="button" class="btn btn-sm" data-close-modal="model-modal">Đóng <span class="kbd">Esc</span></button>
+        <div class="row-gap">
+          <button type="button" class="btn btn-primary btn-sm" id="open-add-provider-btn">{{ icon("plus", 14) }}{{ t('model.add_provider') }}</button>
+          <button type="button" class="btn btn-sm" id="model-refresh-btn">{{ icon("refresh", 14) }}{{ t('provider.redetect') }}</button>
+        </div>
+        <button type="button" class="btn btn-sm" data-close-modal="model-modal">{{ t('common.close') }} <span class="kbd">Esc</span></button>
       </div>
     </div>
   </div>
 
-  <!-- Shared Modal: Add Provider -->
-  <div class="modal-backdrop" id="add-provider-modal" role="dialog" aria-modal="true" aria-labelledby="add-provider-title" aria-hidden="true">
-    <div class="modal-panel" style="max-width:540px">
+  <!-- Add / Edit provider (2-column Provider Studio Catalog) -->
+  <div class="modal-backdrop" id="add-provider-modal" aria-hidden="true">
+    <div class="modal-panel prov-studio-panel" role="dialog" aria-modal="true" aria-labelledby="add-provider-title" style="--panel-w:920px">
       <div class="modal-head">
-        <h2 id="add-provider-title">Thêm provider hoặc tài khoản mới</h2>
-        <button type="button" class="icon-btn" data-close-modal="add-provider-modal" aria-label="Đóng">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <div>
+          <h2 id="add-provider-title">{{ t('provider.title') }}</h2>
+          <div class="small muted">{{ t('provider.subtitle') }}</div>
+        </div>
+        <div class="row-gap">
+          <button type="button" class="btn btn-sm" id="provider-detect-btn">{{ icon("refresh", 14) }}{{ t('provider.redetect') }}</button>
+          <button type="button" class="icon-btn" data-close-modal="add-provider-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
+        </div>
       </div>
-      <form id="add-provider-form">
-        <div class="modal-body">
-          <div class="form-grid">
-            <label class="field">
-              <span>Tên kết nối</span>
-              <input class="input mono" name="name" required placeholder="VD: deepseek-v3 hoặc my-gpt">
-            </label>
-            <label class="field">
-              <span>Loại provider</span>
-              <select class="select" name="provider" id="add-provider-kind" required></select>
-            </label>
+      <div class="prov-studio-grid">
+        <div class="prov-catalog">
+          <div class="prov-catalog-search">
+            {{ icon("search", 14) }}
+            <input type="search" id="provider-catalog-search" placeholder="{{ t('provider.search_ph') }}" aria-label="{{ t('provider.search_ph') }}">
           </div>
-          <div id="add-provider-fields" class="form-grid"></div>
-          <div class="small muted">Hướng dẫn xác thực: <code id="add-provider-login-hint">-</code></div>
-          <label class="small" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" name="default" value="true">
-            Đặt làm mặc định trong <code>configs/llm.yaml</code>
-          </label>
+          <div class="prov-cats" id="provider-cat-tabs" role="tablist" aria-label="{{ t('provider.categories') }}">
+            <button type="button" class="chip active" data-prov-cat="all" role="tab" aria-selected="true">{{ t('common.all') }}</button>
+            <button type="button" class="chip" data-prov-cat="account_cli" role="tab" aria-selected="false">{{ t('provider.cat_cli') }}</button>
+            <button type="button" class="chip" data-prov-cat="direct_api" role="tab" aria-selected="false">{{ t('provider.cat_api') }}</button>
+            <button type="button" class="chip" data-prov-cat="local" role="tab" aria-selected="false">{{ t('provider.cat_local') }}</button>
+            <button type="button" class="chip" data-prov-cat="cloud" role="tab" aria-selected="false">{{ t('provider.cat_cloud') }}</button>
+          </div>
+          <div class="prov-card-list" id="provider-catalog-list"></div>
         </div>
-        <div class="modal-foot">
-          <button type="button" class="btn btn-sm" data-close-modal="add-provider-modal">Hủy</button>
-          <button type="submit" class="btn btn-primary btn-sm">Lưu kết nối</button>
-        </div>
-      </form>
+
+        <form id="add-provider-form" class="prov-editor">
+          <select class="visually-hidden" name="provider" id="add-provider-kind" required aria-hidden="true" tabindex="-1"></select>
+          <div class="prov-editor-body">
+            <div class="prov-hero-card" id="add-provider-hero">
+              <div class="row-between">
+                <div class="row-gap">
+                  <span class="dot off" id="add-provider-hero-dot"></span>
+                  <strong id="add-provider-hero-title">-</strong>
+                  <span class="pill" id="add-provider-hero-badge">-</span>
+                </div>
+                <span class="pill" id="add-provider-hero-status">-</span>
+              </div>
+              <div class="small muted" id="add-provider-hero-desc"></div>
+              <div class="small mono subtle" id="add-provider-hero-detail"></div>
+            </div>
+
+            <label class="field">
+              <span>{{ t('provider.name') }}</span>
+              <input class="input mono" name="name" id="add-provider-name" required placeholder="antigravity-account">
+            </label>
+
+            <div id="add-provider-fields" class="form-grid"></div>
+
+            <div class="prov-quick-models" id="add-provider-model-wrap" hidden>
+              <div class="small subtle">{{ t('provider.suggested_models') }}</div>
+              <div class="conn-models" id="add-provider-model-chips"></div>
+            </div>
+
+            <div class="prov-auth-box">
+              <div class="row-between">
+                <span class="small subtle">{{ t('provider.login') }}</span>
+                <button type="button" class="btn btn-sm btn-ghost" id="copy-provider-login-btn">{{ icon("copy", 13) }}{{ t('provider.copy_cmd') }}</button>
+              </div>
+              <code id="add-provider-login-hint" class="prov-auth-code">-</code>
+              <div class="small subtle" id="add-provider-zero-secret">{{ t('provider.zero_secret') }}</div>
+            </div>
+
+            <label class="check-row"><input type="checkbox" name="default" id="add-provider-default" value="true"> {{ t('provider.set_default') }}</label>
+            <div id="add-provider-test-out" class="prov-test-out small mono" hidden></div>
+          </div>
+
+          <div class="modal-foot">
+            <button type="button" class="btn btn-sm" id="test-draft-provider-btn">{{ icon("terminal", 14) }}{{ t('provider.check_btn') }}</button>
+            <div class="row-gap">
+              <button type="button" class="btn btn-sm" data-close-modal="add-provider-modal">{{ t('common.cancel') }}</button>
+              <button type="submit" class="btn btn-primary btn-sm" id="save-provider-btn">{{ t('provider.save') }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
-  <!-- Shared Modal: Dry-Run Scan Plan Preview -->
-  <div class="modal-backdrop" id="plan-modal" role="dialog" aria-modal="true" aria-labelledby="plan-modal-title" aria-hidden="true">
-    <div class="modal-panel" style="max-width:740px">
+  <!-- Dry-run plan -->
+  <div class="modal-backdrop" id="plan-modal" aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="plan-modal-title" style="--panel-w:740px">
       <div class="modal-head">
-        <h2 id="plan-modal-title">Xem trước kế hoạch quét</h2>
-        <button type="button" class="icon-btn" data-close-modal="plan-modal" aria-label="Đóng">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <h2 id="plan-modal-title">{{ t('plan.title') }}</h2>
+        <button type="button" class="icon-btn" data-close-modal="plan-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
       </div>
       <div class="modal-body" id="plan-modal-body"></div>
       <div class="modal-foot">
-        <span class="small muted">Chế độ xem trước chỉ phân tích hồ sơ mục tiêu và chưa gửi request nào.</span>
-        <button type="button" class="btn btn-sm" data-close-modal="plan-modal">Đóng</button>
+        <span class="small muted">{{ t('plan.note') }}</span>
+        <button type="button" class="btn btn-sm" data-close-modal="plan-modal">{{ t('common.close') }}</button>
       </div>
     </div>
   </div>
 
-  <!-- Slide-Over Drawer: Evidence Inspector -->
-  <div class="drawer-backdrop" id="evidence-drawer" role="dialog" aria-modal="true" aria-labelledby="evidence-drawer-title" aria-hidden="true">
-    <div class="drawer-panel">
+  <!-- Scope confirmation for web targets named in a prompt -->
+  <div class="modal-backdrop" id="scope-modal" aria-hidden="true">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="scope-modal-title" style="--panel-w:520px">
       <div class="modal-head">
-        <h2 id="evidence-drawer-title" class="mono">Bằng chứng</h2>
-        <div style="display:flex;align-items:center;gap:6px">
-          <a href="#" id="evidence-drawer-full-link" class="btn btn-sm">Mở trang riêng</a>
-          <button type="button" class="icon-btn" data-close-modal="evidence-drawer" aria-label="Đóng ngăn bằng chứng">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
+        <div>
+          <h2 id="scope-modal-title">{{ t('scope.title') }}</h2>
+          <div class="small muted">{{ t('scope.subtitle') }}</div>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="scope-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
+      </div>
+      <div class="modal-body">
+        <ul class="scope-hosts mono" id="scope-hosts"></ul>
+        <label class="check-row"><input type="checkbox" id="scope-ack-check"> {{ t('scope.ack') }}</label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" data-close-modal="scope-modal">{{ t('common.cancel') }}</button>
+        <button type="button" class="btn btn-primary btn-sm" id="scope-confirm-btn" disabled>{{ t('scope.confirm') }}</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div class="modal-backdrop" id="settings-modal" aria-hidden="true">
+    <div class="modal-panel settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" style="--panel-w:820px">
+      <nav class="settings-nav" aria-label="{{ t('settings.title') }}">
+        <h2 id="settings-modal-title">{{ t('settings.title') }}</h2>
+        <button type="button" class="settings-tab active" data-settings-tab="general">{{ icon("sliders", 16) }}{{ t('settings.general') }}</button>
+        <button type="button" class="settings-tab" data-settings-tab="models">{{ icon("cpu", 16) }}{{ t('settings.models') }}</button>
+        <a class="settings-tab" href="/policy">{{ icon("shield", 16) }}{{ t('nav.policy') }}</a>
+        <a class="settings-tab" href="/lab">{{ icon("flask", 16) }}{{ t('nav.lab') }}</a>
+      </nav>
+      <div class="settings-body">
+        <button type="button" class="icon-btn settings-close" data-close-modal="settings-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
+        <section class="settings-section active" data-settings-section="general">
+          <h3>{{ t('settings.general') }}</h3>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div><div class="settings-label">{{ t('settings.appearance') }}</div><div class="small muted">{{ t('settings.appearance_hint') }}</div></div>
+              <div class="segmented" role="radiogroup" aria-label="{{ t('settings.appearance') }}">
+                <button type="button" class="seg" role="radio" data-theme-choice="light">{{ t('theme.light') }}</button>
+                <button type="button" class="seg" role="radio" data-theme-choice="dark">{{ t('theme.dark') }}</button>
+                <button type="button" class="seg" role="radio" data-theme-choice="system">{{ t('theme.system') }}</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div><div class="settings-label">{{ t('settings.language') }}</div><div class="small muted">{{ t('settings.language_hint') }}</div></div>
+              <div class="segmented" role="radiogroup" aria-label="{{ t('settings.language') }}">
+                <button type="button" class="seg {{ 'active' if lang == 'vi' else '' }}" role="radio" aria-checked="{{ 'true' if lang == 'vi' else 'false' }}" data-lang-choice="vi">Tiếng Việt</button>
+                <button type="button" class="seg {{ 'active' if lang == 'en' else '' }}" role="radio" aria-checked="{{ 'true' if lang == 'en' else 'false' }}" data-lang-choice="en">English</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div><div class="settings-label">{{ t('settings.send_key') }}</div><div class="small muted">{{ t('settings.send_key_hint') }}</div></div>
+              <div class="segmented" role="radiogroup" aria-label="{{ t('settings.send_key') }}">
+                <button type="button" class="seg" role="radio" data-send-choice="enter">Enter</button>
+                <button type="button" class="seg" role="radio" data-send-choice="mod">Ctrl+Enter</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="settings-section" data-settings-section="models">
+          <h3>{{ t('settings.models') }}</h3>
+          <p class="small muted">{{ t('settings.models_hint') }}</p>
+          <div class="settings-card" id="settings-models-list"><div class="small muted">{{ t('common.loading') }}</div></div>
+          <div class="row-gap"><button type="button" class="btn btn-sm" data-open-model-picker>{{ t('model.open_switcher') }}</button></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Evidence drawer -->
+  <div class="drawer-backdrop" id="evidence-drawer" aria-hidden="true">
+    <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="evidence-drawer-title">
+      <div class="modal-head">
+        <h2 id="evidence-drawer-title" class="mono">{{ t('evidence.title') }}</h2>
+        <div class="row-gap">
+          <a href="#" id="evidence-drawer-full-link" class="btn btn-sm">{{ t('evidence.open_page') }}</a>
+          <button type="button" class="icon-btn" data-close-modal="evidence-drawer" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
         </div>
       </div>
       <div class="modal-body" id="evidence-drawer-body"></div>

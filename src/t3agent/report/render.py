@@ -23,7 +23,9 @@ def _ctx(run_id: str) -> dict[str, Any]:
     ev = {e["evidence_id"]: e for e in r["evidence"]}
     chain = EvidenceStore(r["dir"], run_id).verify()
     sev: dict[str, int] = {k: 0 for k in SEV_ORDER}
-    for f in r["findings"]:
+    confirmed_f = [f for f in r["findings"] if f.get("verification", "confirmed") == "confirmed"]
+    candidate_f = [f for f in r["findings"] if f.get("verification", "confirmed") == "candidate"]
+    for f in confirmed_f:
         sev[f["severity"]] = sev.get(f["severity"], 0) + 1
     rems = knowledge.remediations()
     for f in r["findings"]:
@@ -52,6 +54,10 @@ def _ctx(run_id: str) -> dict[str, Any]:
         "m": r["manifest"],
         "gate": r["manifest"].get("gate") or {},
         "findings": r["findings"],
+        "confirmed_findings": confirmed_f,
+        "candidate_findings": candidate_f,
+        "n_confirmed": len(confirmed_f),
+        "n_candidates": len(candidate_f),
         "sev": sev,
         "dynamic": dyn,
         "sbom": r.get("sbom"),

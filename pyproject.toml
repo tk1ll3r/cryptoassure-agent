@@ -26,6 +26,7 @@ dependencies = [
 ml = ["numpy", "scikit-learn"]
 static = ["semgrep", "bandit"]
 llm = ["anthropic"]
+browser = ["playwright>=1.45"]
 dev = ["pytest"]
 
 [project.scripts]
@@ -35,7 +36,7 @@ t3 = "t3agent.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-t3agent = ["web/templates/*.html", "web/static/*", "report/templates/*"]
+t3agent = ["web/templates/*.html", "web/static/*", "web/i18n/*.json", "report/templates/*", "eval/cve/cases.yaml", "tools/sandbox_image/Dockerfile"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

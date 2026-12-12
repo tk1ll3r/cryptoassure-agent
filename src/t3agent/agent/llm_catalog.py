@@ -51,8 +51,10 @@ MODELS: list[ModelInfo] = [
     ModelInfo("opus", "Claude Opus (CLI alias)", 0.0, 0.0, 0.0, bedrock=False, note="account subscription (claude CLI)", provider_family="anthropic", context_window=200_000),
 
     # ---- OpenAI / GPT (ChatGPT account via Codex CLI or OpenAI API)
+    ModelInfo("gpt-6-luna", "GPT-6 Luna (Codex)", 0.0, 0.0, 0.0, efforts=("low", "medium", "high", "xhigh"), thinking="reasoning_effort",
+              bedrock=False, note="ChatGPT account default (codex CLI)", provider_family="openai", context_window=400_000, max_output=64_000, supports_reasoning_effort=True),
     ModelInfo("gpt-5.3-codex", "GPT-5.3 Codex", 0.0, 0.0, 0.0, efforts=("low", "medium", "high", "xhigh"), thinking="reasoning_effort",
-              bedrock=False, note="ChatGPT account default (codex CLI)", provider_family="openai", context_window=272_000, max_output=32_000, supports_reasoning_effort=True),
+              bedrock=False, note="OpenAI Codex model", provider_family="openai", context_window=272_000, max_output=32_000, supports_reasoning_effort=True),
     ModelInfo("gpt-5.2-codex", "GPT-5.2 Codex", 0.0, 0.0, 0.0, efforts=("low", "medium", "high", "xhigh"), thinking="reasoning_effort",
               bedrock=False, note="ChatGPT account (codex CLI)", provider_family="openai", context_window=272_000, max_output=32_000, supports_reasoning_effort=True),
     ModelInfo("gpt-5", "GPT-5", 1.25, 10.0, 0.125, efforts=("low", "medium", "high"), thinking="reasoning_effort",
@@ -70,13 +72,55 @@ MODELS: list[ModelInfo] = [
     ModelInfo("gemini-2.5-flash", "Gemini 2.5 Flash", 0.30, 2.50, 0.075, efforts=("low", "medium", "high"), thinking="reasoning_effort",
               bedrock=False, note="fast & low-cost", provider_family="gemini", context_window=1_000_000, max_output=65_536, supports_reasoning_effort=True),
 
+    # ---- Google Antigravity CLI (`agy`)
+    ModelInfo("gemini-4-neon-high", "Gemini 4 Neon (High)", 0.0, 0.0, 0.0, efforts=("low", "medium", "high", "xhigh"), thinking="adaptive",
+              bedrock=False, note="Antigravity account (agy CLI)", provider_family="antigravity", context_window=1_000_000, max_output=65_536),
+    ModelInfo("gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)", 0.0, 0.0, 0.0, efforts=("low", "medium", "high", "xhigh"), thinking="adaptive",
+              bedrock=False, note="Antigravity deep reasoning (agy CLI)", provider_family="antigravity", context_window=1_000_000, max_output=65_536),
+    ModelInfo("gemini-4-carbon-high", "Gemini 4 Carbon (High)", 0.0, 0.0, 0.0, efforts=("low", "medium", "high"), thinking="adaptive",
+              bedrock=False, note="Antigravity balanced (agy CLI)", provider_family="antigravity", context_window=1_000_000, max_output=65_536),
+    ModelInfo("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)", 0.0, 0.0, 0.0, efforts=("low", "medium", "high", "xhigh"), thinking="adaptive",
+              bedrock=False, note="Antigravity fast (agy CLI)", provider_family="antigravity", context_window=1_000_000, max_output=65_536),
+    ModelInfo("claude-opus-5-5-high", "Claude Opus 5.5 via Antigravity", 0.0, 0.0, 0.0, efforts=("low", "medium", "high"), thinking="adaptive",
+              bedrock=False, note="Antigravity account (agy CLI)", provider_family="antigravity", context_window=200_000, max_output=64_000),
+    ModelInfo("claude-sonnet-5-5-high", "Claude Sonnet 5.5 via Antigravity", 0.0, 0.0, 0.0, efforts=("low", "medium", "high"), thinking="adaptive",
+              bedrock=False, note="Antigravity account (agy CLI)", provider_family="antigravity", context_window=200_000, max_output=64_000),
+
+    # ---- Cline / OpenCode / Cursor / Copilot Account CLIs
+    ModelInfo("cline-auto", "Cline Configured Model", 0.0, 0.0, 0.0, efforts=("low", "medium", "high"), thinking="unknown",
+              bedrock=False, note="uses active Cline CLI profile", provider_family="cline", context_window=200_000, max_output=32_000),
+    ModelInfo("opencode-auto", "OpenCode Default Model", 0.0, 0.0, 0.0, efforts=("low", "medium", "high"), thinking="unknown",
+              bedrock=False, note="uses active OpenCode provider/model", provider_family="opencode", context_window=200_000, max_output=32_000),
+    ModelInfo("cursor-auto", "Cursor Agent Default", 0.0, 0.0, 0.0, efforts=("low", "medium", "high"), thinking="unknown",
+              bedrock=False, note="uses active Cursor CLI account", provider_family="cursor", context_window=200_000, max_output=32_000),
+    ModelInfo("copilot-auto", "GitHub Copilot Default", 0.0, 0.0, 0.0, efforts=("low", "medium", "high"), thinking="unknown",
+              bedrock=False, note="uses GitHub Copilot account", provider_family="copilot", context_window=200_000, max_output=32_000),
+
     # ---- DeepSeek (native thinking + reasoning_content echo)
     ModelInfo("deepseek-reasoner", "DeepSeek Reasoner (Thinking)", 0.28, 0.42, 0.028, efforts=("off", "low", "medium", "high"), thinking="deepseek",
               bedrock=False, note="DeepSeek reasoning_content tool-call loop", provider_family="deepseek", context_window=128_000, max_output=32_000, echo_reasoning_in_tool_loop=True),
     ModelInfo("deepseek-chat", "DeepSeek Chat (V3)", 0.28, 0.42, 0.028, efforts=("off", "low", "medium", "high"), thinking="deepseek",
               bedrock=False, note="fast, optional thinking_mode=enabled", provider_family="deepseek", context_window=128_000, max_output=8_192, echo_reasoning_in_tool_loop=True),
 
-    # ---- Local / Air-gapped (Ollama / vLLM)
+    # ---- Groq / xAI / Mistral / Together
+    ModelInfo("llama-3.3-70b-versatile", "Llama 3.3 70B (Groq)", 0.59, 0.79, 0.0, efforts=(), thinking="none",
+              bedrock=False, note="Groq ultra-fast inference", provider_family="groq", context_window=128_000, max_output=32_768),
+    ModelInfo("deepseek-r1-distill-llama-70b", "DeepSeek R1 Distill 70B (Groq)", 0.75, 0.99, 0.0, efforts=("low", "medium", "high"), thinking="reasoning_effort",
+              bedrock=False, note="Groq reasoning model", provider_family="groq", context_window=128_000, max_output=32_768, supports_reasoning_effort=True),
+    ModelInfo("grok-3", "Grok 3 (xAI)", 3.0, 15.0, 0.75, efforts=("low", "medium", "high"), thinking="reasoning_effort",
+              bedrock=False, note="xAI flagship", provider_family="xai", context_window=131_072, max_output=32_000, supports_reasoning_effort=True),
+    ModelInfo("grok-3-mini", "Grok 3 Mini (xAI)", 0.30, 0.50, 0.075, efforts=("low", "high"), thinking="reasoning_effort",
+              bedrock=False, note="xAI fast reasoning", provider_family="xai", context_window=131_072, max_output=32_000, supports_reasoning_effort=True),
+    ModelInfo("mistral-large-latest", "Mistral Large", 2.0, 6.0, 0.0, efforts=(), thinking="none",
+              bedrock=False, note="Mistral AI flagship", provider_family="mistral", context_window=128_000, max_output=32_000),
+    ModelInfo("codestral-latest", "Codestral", 0.30, 0.90, 0.0, efforts=(), thinking="none",
+              bedrock=False, note="Mistral code specialist", provider_family="mistral", context_window=256_000, max_output=32_000),
+    ModelInfo("deepseek-ai/DeepSeek-R1", "DeepSeek-R1 (Together)", 3.0, 7.0, 0.0, efforts=("low", "medium", "high"), thinking="deepseek",
+              bedrock=False, note="Together AI hosted", provider_family="together", context_window=128_000, max_output=32_000, echo_reasoning_in_tool_loop=True),
+    ModelInfo("Qwen/Qwen2.5-Coder-32B-Instruct", "Qwen2.5 Coder 32B (Together)", 0.80, 0.80, 0.0, efforts=(), thinking="none",
+              bedrock=False, note="Together AI code model", provider_family="together", context_window=32_768, max_output=8_192),
+
+    # ---- Local / Air-gapped (Ollama / LM Studio / vLLM)
     ModelInfo("qwen3-coder:30b", "Qwen3 Coder 30B (local)", 0.0, 0.0, 0.0, efforts=(), thinking="none",
               bedrock=False, note="air-gapped local (Ollama)", provider_family="local", context_window=128_000, max_output=8_192),
     ModelInfo("deepseek-r1:32b", "DeepSeek-R1 32B (local)", 0.0, 0.0, 0.0, efforts=(), thinking="deepseek",
@@ -87,8 +131,14 @@ DEFAULT_MODEL = "claude-opus-5-5"
 
 DEFAULT_MODEL_BY_PROVIDER = {
     "claude-account": "sonnet",
+    "codex-account": "auto",
     "gpt-account": "gpt-5.3-codex",
+    "antigravity-account": "gemini-4-neon-high",
+    "cline-account": "auto",
     "gemini-account": "gemini-2.5-pro",
+    "opencode-account": "auto",
+    "cursor-account": "auto",
+    "copilot-account": "auto",
     "anthropic": "claude-opus-5-5",
     "aws": "claude-opus-5-5",
     "bedrock": "claude-opus-5-5",
@@ -99,7 +149,13 @@ DEFAULT_MODEL_BY_PROVIDER = {
     "openai": "gpt-5",
     "gemini": "gemini-2.5-pro",
     "openrouter": "deepseek/deepseek-r1",
+    "groq": "llama-3.3-70b-versatile",
+    "xai": "grok-3",
+    "mistral": "mistral-large-latest",
+    "together": "deepseek-ai/DeepSeek-R1",
     "ollama": "qwen3-coder:30b",
+    "lmstudio": "qwen3-coder:30b",
+    "litellm": "deepseek-reasoner",
     "openai-compat": "deepseek-reasoner",
 }
 

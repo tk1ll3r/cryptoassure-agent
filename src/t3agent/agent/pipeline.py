@@ -14,6 +14,7 @@ from t3agent.agent import gate as G
 from t3agent.agent.registry import ToolRegistry
 from t3agent.agent.verifier import fuse
 from t3agent.core.models import Finding
+from t3agent.core.policy import resolve_policy
 from t3agent.core.runs import RunContext
 from t3agent.targets.profile import get_target
 
@@ -90,7 +91,7 @@ def run_pipeline(
 ) -> RunContext:
     options = dict(options or {})
     prof = get_target(target_id)
-    ctx = ctx or RunContext(target_id, mode, progress=progress, options=options)
+    ctx = ctx or RunContext(target_id, mode, policy=resolve_policy(prof, options.get("policy")), progress=progress, options=options)
     reg = ToolRegistry()
     prepare_run(ctx, prof, options)
     steps: dict[str, str] = {}
@@ -182,11 +183,13 @@ def run_pipeline(
         # 5. dynamic (optional read-only recon first when the operator asked for it)
         if _check_cancel("dynamic"):
             return ctx
-        if prof.service and options.get("recon") and not options.get("no_dynamic"):
+        if prof.service and options.get("recon"):
             ctx.emit("recon", f"discover surface at {prof.service.base_url}")
             rout = reg.invoke(ctx, "crawl_target", {"target_id": target_id, "max_pages": int(options.get("recon_max_pages", 40)),
                                                    "max_depth": int(options.get("recon_max_depth", 2))})
             ctx.emit("recon", rout.result.get("summary", rout.error or "recon failed") if rout.ok else f"recon failed: {rout.error}")
+            if rout.ok:
+                raw_findings += F.from_js_intel(ctx, target_id, rout.result.get("js_intel") or {}, rout.evidence_id)
         if prof.service and not options.get("no_dynamic"):
             level = options.get("level") or ("full" if prof.is_lab else "active")
             step("dynamic", f"level={level}: KAT / negative / nonce / samplers / JWT / TLS / log tests")
@@ -206,7 +209,7 @@ def run_pipeline(
                 _check_cancel("dynamic")
                 return ctx
             if healthy:
-                args = {"target_id": target_id, "nonce_samples": int(options.get("nonce_samples", 1500)), "level": level, "allow_state_change": bool(options.get("allow_state_change"))}
+                args = {"target_id": target_id, "nonce_samples": int(options.get("nonce_samples", 1500)), "level": level}
                 if options.get("tests"):
                     args["tests"] = options["tests"]
                 out = reg.invoke(ctx, "run_dynamic_suite", args)

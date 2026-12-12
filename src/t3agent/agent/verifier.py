@@ -91,6 +91,8 @@ def fuse(ctx: RunContext, findings: list[Finding], dynamic_results: list[dict[st
             g = by_key[k]
             g.evidence_ids = list(dict.fromkeys(g.evidence_ids + f.evidence_ids))
             g.detectors = list(dict.fromkeys(g.detectors + f.detectors))
+            if g.verification == "candidate" and f.verification == "confirmed":
+                g.verification = "confirmed"
             report["deduplicated"] += 1
         else:
             by_key[k] = f

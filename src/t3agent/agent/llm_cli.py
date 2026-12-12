@@ -315,36 +315,45 @@ def agent_run(
     connection: Optional[str] = typer.Option(None, "--connection", "-c", help="LLM connection (claude-account, gpt-account, gemini-account, deepseek, ...)"),
     model: Optional[str] = typer.Option(None, "--model", "-m"),
     effort: Optional[str] = typer.Option(None, help="low | medium | high | xhigh | max"),
-    policy: Optional[str] = typer.Option(None, "--policy", help="auto | constrained | unconstrained"),
+    policy: Optional[str] = typer.Option(None, "--policy", help="auto | constrained | unconstrained | bypass"),
     task: Optional[str] = typer.Option(None, help="what to do (default: full pre-production assessment)"),
     llm_only: bool = typer.Option(False, "--llm-only", help="ablation: source-reading tools only, no detectors or live tests"),
     max_turns: Optional[int] = typer.Option(None, help="stop after N model turns"),
     budget_usd: Optional[float] = typer.Option(None, help="stop when the list-price cost reaches this amount"),
+    wall_clock: Optional[int] = typer.Option(None, "--wall-clock", help="account CLIs: stop the session after N seconds and keep partial results (default 900)"),
     level: Optional[str] = typer.Option(None, help="dynamic level: passive | active | full"),
     allow_state_change: bool = typer.Option(False, "--allow-state-change"),
+    operation_mode: Optional[str] = typer.Option(None, "--operation-mode", help="read-only | safe-active | unconstrained-authorized"),
     tests: Optional[List[str]] = typer.Option(None, "--test"),
     nonce_samples: int = typer.Option(1500),
     coverage_advisory: bool = typer.Option(True, "--coverage-advisory/--no-coverage-advisory", help="remind once if target interfaces were skipped before submit_report"),
+    auto_recon: bool = typer.Option(True, "--auto-recon/--no-auto-recon", help="run bounded read-only surface discovery and hypothesis planning before the first model turn"),
     quiet: bool = typer.Option(False, help="do not stream the model's text and reasoning summaries"),
 ) -> None:
     """Run the CryptoAssure LLM agent harness; the deterministic gate always decides the verdict."""
-    from t3agent.agent.cli import _progress
+    from t3agent.agent.cli import _progress, confirm_unrestricted
     from t3agent.agent.loop import run_agent
 
     if level and level not in ("passive", "active", "full"):
         raise typer.BadParameter("level must be passive, active or full")
-    if policy and policy not in ("auto", "constrained", "unconstrained"):
-        raise typer.BadParameter("policy must be auto, constrained or unconstrained")
+    if policy and policy not in ("auto", "constrained", "unconstrained", "bypass"):
+        raise typer.BadParameter("policy must be auto, constrained, unconstrained or bypass")
+    if operation_mode and operation_mode not in ("read-only", "safe-active", "unconstrained-authorized"):
+        raise typer.BadParameter("operation-mode must be read-only, safe-active or unconstrained-authorized")
     opts = {
         "tests": tests or None,
         "nonce_samples": nonce_samples,
         "level": level,
         "allow_state_change": allow_state_change,
+        "operation_mode": operation_mode,
         "policy": policy,
         "coverage_advisory": coverage_advisory,
-        "llm": {k: v for k, v in {"connection": connection, "model": model, "effort": effort, "task": task, "max_turns": max_turns, "budget_usd": budget_usd}.items() if v is not None},
+        "auto_recon": auto_recon,
+        "llm": {k: v for k, v in {"connection": connection, "model": model, "effort": effort, "task": task, "max_turns": max_turns, "budget_usd": budget_usd,
+                                       "wall_clock_s": wall_clock}.items() if v is not None},
     }
     require_credentials(connection)
+    confirm_unrestricted(target, policy, opts)
     ctx = run_agent(target, mode="llm-only" if llm_only else "agent", options=opts, progress=_progress, stream=Printer(show_text=not quiet))
     console.print()
     print_agent_summary(ctx)

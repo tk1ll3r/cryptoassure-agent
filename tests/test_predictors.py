@@ -33,6 +33,11 @@ def test_mt_not_predictable_for_urandom():
     assert not res["predictable"]
 
 
+def test_mt_not_predictable_for_constant_nonce():
+    res = P.mt_predict_values([b"\x00" * 12 for _ in range(240)])
+    assert not res["predictable"]
+
+
 def test_lcg_solver():
     m, a, c = 2**31, 1103515245, 12345
     x, xs = 42, []

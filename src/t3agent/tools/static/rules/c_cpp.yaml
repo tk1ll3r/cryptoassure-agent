@@ -37,6 +37,7 @@ rules:
       - pattern: std::minstd_rand $G(...);
       - pattern: std::mt19937 $G;
       - pattern: std::mt19937_64 $G;
+      - pattern-regex: \b(?:std::)?(?:mt19937(?:_64)?|default_random_engine|minstd_rand0?)\b
 
   - id: t3.c.rand-pseudo-bytes
     languages: [c, cpp]

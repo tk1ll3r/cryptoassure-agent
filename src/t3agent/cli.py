@@ -132,6 +132,43 @@ def targets_check(target_id: str, offline: bool = typer.Option(False, help="do n
     raise typer.Exit(1 if any(r["status"] == "FAIL" for r in rows) else 0)
 
 
+@targets_app.command("record")
+def targets_record(
+    target_id: str,
+    out: Optional[str] = typer.Option(None, "--out", help="workspace output file (default workflows/<target>-<identity>.har)"),
+    identity: str = typer.Option("", "--identity", help="configured identity to label this flow, e.g. alice"),
+    duration_s: int = typer.Option(180, "--duration", min=1, max=600, help="seconds to interact with the headed browser"),
+    headless: bool = typer.Option(False, "--headless", help="capture a headless flow (manual interaction is unavailable)"),
+) -> None:
+    """Record a bounded, same-origin Playwright workflow and scrub credentials before saving the HAR."""
+    import asyncio
+    from pathlib import Path
+
+    from t3agent.core.config import get_settings
+    from t3agent.targets.profile import get_target
+    from t3agent.targets.recorder import record_playwright_har
+
+    settings = get_settings()
+    profile = get_target(target_id)
+    identity = identity or "anonymous"
+    dest = Path(out).expanduser() if out else settings.root / "workflows" / f"{target_id}-{identity}.har"
+    if not dest.is_absolute():
+        dest = settings.root / dest
+    try:
+        dest.resolve().relative_to(settings.root.resolve())
+    except ValueError:
+        console.print("[red]output path must be inside the project workspace[/]")
+        raise typer.Exit(2)
+    try:
+        result = asyncio.run(record_playwright_har(profile, dest, identity_id="" if identity == "anonymous" else identity,
+                                                   duration_s=duration_s, headless=headless))
+    except Exception as e:
+        console.print(f"[red]workflow capture failed:[/] {type(e).__name__}: {e}")
+        raise typer.Exit(1)
+    console.print(f"[green]saved scrubbed HAR[/] {result['output']}")
+    console.print(f"  target={target_id} identity={identity} entries={result['entries']} sha256={result['har_sha256']}")
+
+
 # ---------------------------------------------------------------- runs / evidence
 @runs_app.command("list")
 def runs_list(limit: int = 20) -> None:

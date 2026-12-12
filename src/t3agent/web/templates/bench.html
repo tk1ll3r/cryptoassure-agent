@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('bench.title') }}{% endblock %}
+{% block topbar_left %}<span class="topbar-title">{{ t('bench.title') }}</span>{% endblock %}
+
+{% block content %}
+<div class="hero-header">
+  <div>
+    <h1>{{ t('bench.heading') }}</h1>
+    <p>{{ t('bench.subtitle') }}</p>
+  </div>
+  <button type="button" class="btn btn-primary btn-sm" id="bench-toggle-runner-btn">{{ icon("play", 13) }}{{ t('bench.run_new') }}</button>
+</div>
+
+<section class="card bench-runner-card mb" id="bench-runner-panel" hidden>
+  <form id="bench-run-form" class="stack">
+    <div class="form-grid">
+      <label class="field">
+        <span>{{ t('bench.label') }}</span>
+        <input class="input mono" name="label" value="v1" required>
+      </label>
+      <label class="field">
+        <span>{{ t('bench.cases') }}</span>
+        <select class="select mono" name="cases">
+          <option value="dev">dev (6 cases)</option>
+          <option value="held">held</option>
+          <option value="tier1">tier1</option>
+          <option value="tier2">tier2</option>
+          <option value="tier3">tier3</option>
+          <option value="tier4">tier4 (extreme)</option>
+          <option value="all">all ({{ corpus_cases|length }} cases)</option>
+          {% for cc in corpus_cases %}
+          <option value="{{ cc.id }}">{{ cc.id }} · {{ cc.cve }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>{{ t('scan.connection') }}</span>
+        <select class="select mono" name="connection">
+          {% for c in llm_state.connections %}
+          <option value="{{ c.name }}">{{ c.name }} ({{ c.provider }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Model</span>
+        <input class="input mono" name="model" placeholder="default">
+      </label>
+    </div>
+    <div class="row-wrap">
+      <label class="check-row"><input type="checkbox" name="features" value="hotspots" checked> crypto_hotspots</label>
+      <label class="check-row"><input type="checkbox" name="features" value="run_poc" checked> run_poc sandbox</label>
+      <label class="check-row"><input type="checkbox" name="features" value="verify_advisory" checked> verify_advisory</label>
+      <label class="check-row"><input type="checkbox" name="features" value="budget_hints" checked> budget_hints</label>
+    </div>
+    <div class="row-between">
+      <span class="small muted" id="bench-job-status"></span>
+      <button type="submit" class="btn btn-primary btn-sm" id="bench-start-btn">{{ icon("play", 13) }}{{ t('bench.start') }}</button>
+    </div>
+    <pre id="bench-job-log" class="bench-job-log" hidden></pre>
+  </form>
+</section>
+
+{% if chart_svg %}
+<div class="card bench-chart">
+  {% if chart_svg.light %}<div class="chart-light">{{ chart_svg.light|safe }}</div>{% endif %}
+  {% if chart_svg.dark %}<div class="chart-dark">{{ chart_svg.dark|safe }}</div>{% endif %}
+</div>
+{% endif %}
+
+{% if not labels %}
+<div class="empty-state">{{ t('bench.empty') }} <code>./t3 eval cve run --label v0</code></div>
+{% else %}
+<div class="bench-agg">
+  {% for lb in labels %}
+  {% for key, a in summaries[lb].aggregate.items() if key.endswith('/all') %}
+  <div class="stat-card">
+    <div class="stat-k">{{ lb }} · {{ key.split('/')[0] }}</div>
+    <div class="stat-v tabular">{{ a.detected }}<span class="stat-of">/{{ a.cases }}</span></div>
+    <div class="small muted">{{ t('bench.detected') }} · CWE {{ a.cwe_ok }} · PoC {{ a.poc_valid }}/{{ a.poc_cases }} · {{ t('bench.fp') }} {{ a.fp_fixed }}/{{ a.fixed_runs }}</div>
+  </div>
+  {% endfor %}
+  {% endfor %}
+</div>
+
+<div class="table-wrap">
+  <table class="bench-table">
+    <thead>
+      <tr><th>ID</th><th>CVE</th><th>{{ t('bench.bug') }}</th><th>{{ t('bench.tier') }}</th>
+        {% for lb in labels %}<th class="center">{{ lb }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in cases %}
+      <tr>
+        <td class="mono">{{ c.case }}<span class="pill split-{{ c.split }}">{{ c.split }}</span></td>
+        <td class="mono small">{{ c.cve }}</td>
+        <td class="small">{{ c.title }}</td>
+        <td class="center">{{ c.tier }}</td>
+        {% for lb in labels %}
+        {% set row = c.by.get(lb) %}
+        <td class="center">
+          {% if not row or row.detected is not defined %}<span class="muted">–</span>
+          {% else %}
+            <button type="button" class="bench-cell clickable {{ 'hit' if row.detected else ('near' if row.file_only else 'miss') }}"
+                    data-bench-detail="{{ lb }}:{{ c.case }}" title="{{ row.stop or row.status }} · {{ row.n_findings }} findings">
+              {{ t('bench.hit') if row.detected else (t('bench.file_only') if row.file_only else t('bench.miss')) }}
+            </button>
+            {% if row.poc_valid %}<span class="pill pill-ok">PoC</span>{% endif %}
+            {% if row.fp_fixed %}<span class="pill pill-danger">FP</span>{% endif %}
+          {% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="small muted mt">{{ t('bench.note') }}</p>
+{% endif %}
+
+<!-- Benchmark case detail modal -->
+<div class="modal-backdrop" id="bench-detail-modal" aria-hidden="true">
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="bench-detail-title" style="--panel-w:760px">
+    <div class="modal-head">
+      <h2 id="bench-detail-title" class="mono">{{ t('bench.detail_title') }}</h2>
+      <button type="button" class="icon-btn" data-close-modal="bench-detail-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
+    </div>
+    <div class="modal-body" id="bench-detail-body"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-sm" data-close-modal="bench-detail-modal">{{ t('common.close') }}</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

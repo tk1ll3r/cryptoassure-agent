@@ -76,6 +76,8 @@ def build_sarif(run_id: str) -> dict[str, Any]:
     for f in r["findings"]:
         if f.get("status") not in (None, "open"):
             continue
+        if f.get("verification", "confirmed") != "confirmed":
+            continue
         w = f["weakness"]
         rid = f"t3/{w}"
         if rid not in rules:

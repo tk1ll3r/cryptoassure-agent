@@ -1,0 +1,102 @@
+{# Shared composer. Context: run (optional manifest), targets, selected_target, active_llm. #}
+{% from "_icons.html" import icon %}
+{% set init_efforts = active_llm.efforts if active_llm.efforts is defined and active_llm.efforts else ['low', 'medium', 'high'] %}
+{% set run_mode = run is defined and run %}
+<form class="composer-box {{ 'hero' if not run_mode else '' }}" id="studio-composer-form"
+      {% if run_mode %}data-run-id="{{ run.run_id }}" data-target-id="{{ run.target_id }}" data-has-checkpoint="{{ '1' if has_checkpoint else '0' }}"{% endif %}
+      autocomplete="off">
+  <div class="composer-error" id="composer-error" role="alert"></div>
+
+  <div class="composer-field">
+    <div class="composer-mirror" id="composer-mirror" aria-hidden="true"></div>
+    <textarea id="composer-textarea" class="composer-input" rows="{{ 1 if run_mode else 2 }}" spellcheck="false"
+              aria-describedby="composer-refs"
+              placeholder="{{ t('composer.placeholder_run') if run_mode else t('composer.placeholder') }}"></textarea>
+    <div class="menu composer-popup" id="composer-popup" role="listbox" hidden></div>
+  </div>
+
+  <div class="composer-refs" id="composer-refs" aria-live="polite"></div>
+
+  <div class="composer-bar">
+    <div class="composer-controls">
+      <div class="menu-anchor">
+        <button type="button" class="tool-btn" data-menu="plus-menu" aria-haspopup="true" aria-expanded="false" aria-label="{{ t('composer.add') }}" title="{{ t('composer.add') }}">{{ icon("plus", 17) }}</button>
+        <div class="menu" id="plus-menu" role="menu" hidden>
+          <button type="button" class="menu-item" role="menuitem" data-open-folder-modal>{{ icon("folder", 16) }}<span class="mi-text"><span class="mi-title">{{ t('composer.open_folder') }}</span><span class="mi-desc">{{ t('composer.open_folder_desc') }}</span></span></button>
+          <button type="button" class="menu-item" role="menuitem" data-insert-text="@">{{ icon("at", 16) }}<span class="mi-text"><span class="mi-title">{{ t('composer.mention') }}</span><span class="mi-desc">{{ t('composer.mention_desc') }}</span></span></button>
+          <div class="menu-sep"></div>
+          <label class="menu-field">
+            <span class="mi-title">{{ t('composer.target_override') }}</span>
+            <select id="composer-target" class="select select-sm" aria-label="{{ t('composer.target_override') }}">
+              <option value="">{{ t('composer.target_auto') }}</option>
+              {% for tg in targets %}
+              <option value="{{ tg.id }}" {{ 'selected' if (selected_target and tg.id == selected_target) else '' }}>{{ tg.id }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button type="button" class="menu-item" role="menuitem" id="composer-plan-btn">{{ icon("list", 16) }}<span class="mi-text"><span class="mi-title">{{ t('composer.plan') }}</span><span class="mi-desc">{{ t('composer.plan_desc') }}</span></span></button>
+        </div>
+      </div>
+
+      <div class="menu-anchor">
+        {% set pol = (run.policy_mode if run_mode and run.policy_mode else 'auto') %}
+        <button type="button" class="tool-btn labeled" data-menu="policy-menu" aria-haspopup="true" aria-expanded="false">{{ icon("shield", 15) }}<span id="composer-policy-label">{{ t('policy.' ~ pol) }}</span>{{ icon("chevron-down", 13, "chev") }}</button>
+        <div class="menu" id="policy-menu" role="menu" hidden>
+          <select id="composer-policy" class="visually-hidden" tabindex="-1" aria-hidden="true">
+            {% for p in ('auto', 'constrained', 'unconstrained', 'bypass') %}<option value="{{ p }}" {{ 'selected' if p == pol else '' }}>{{ t('policy.' ~ p) }}</option>{% endfor %}
+          </select>
+          {% for p in ('auto', 'constrained', 'unconstrained', 'bypass') %}
+          <button type="button" class="menu-item {{ 'checked' if p == pol else '' }}" role="menuitemradio" aria-checked="{{ 'true' if p == pol else 'false' }}" data-set-select="composer-policy" data-value="{{ p }}" data-label="{{ t('policy.' ~ p) }}" data-label-target="composer-policy-label">
+            <span class="mi-text"><span class="mi-title">{{ t('policy.' ~ p) }}</span><span class="mi-desc">{{ t('policy.' ~ p ~ '_desc') }}</span></span>{{ icon("check", 15, "mi-check") }}
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="menu-anchor">
+        <button type="button" class="tool-btn labeled" data-menu="mode-menu" aria-haspopup="true" aria-expanded="false">{{ icon("layers", 15) }}<span id="composer-mode-label">{{ t('mode.agent') }}</span>{{ icon("chevron-down", 13, "chev") }}</button>
+        <div class="menu menu-wide" id="mode-menu" role="menu" hidden>
+          <select id="composer-mode" class="visually-hidden" tabindex="-1" aria-hidden="true">
+            <option value="agent" selected>{{ t('mode.agent') }}</option>
+            <option value="pipeline">{{ t('mode.pipeline') }}</option>
+            <option value="llm-only">{{ t('mode.llm_only') }}</option>
+          </select>
+          {% for mv, mk in (('agent', 'agent'), ('pipeline', 'pipeline'), ('llm-only', 'llm_only')) %}
+          <button type="button" class="menu-item {{ 'checked' if mv == 'agent' else '' }}" role="menuitemradio" aria-checked="{{ 'true' if mv == 'agent' else 'false' }}" data-set-select="composer-mode" data-value="{{ mv }}" data-label="{{ t('mode.' ~ mk) }}" data-label-target="composer-mode-label">
+            <span class="mi-text"><span class="mi-title">{{ t('mode.' ~ mk) }}</span><span class="mi-desc">{{ t('mode.' ~ mk ~ '_desc') }}</span></span>{{ icon("check", 15, "mi-check") }}
+          </button>
+          {% endfor %}
+          <div class="menu-sep"></div>
+          <label class="menu-field">
+            <span class="mi-title">{{ t('context.label') }}</span>
+            <select id="composer-context" class="select select-sm" aria-label="{{ t('context.label') }}">
+              <option value="balanced" selected>{{ t('context.balanced') }}</option>
+              <option value="aggressive">{{ t('context.aggressive') }}</option>
+              <option value="verbatim">{{ t('context.verbatim') }}</option>
+            </select>
+          </label>
+          <label class="menu-check"><input type="checkbox" id="composer-no-dynamic"> {{ t('composer.no_dynamic') }}</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer-actions">
+      <div class="model-group">
+        <button type="button" class="model-btn" data-open-model-picker title="{{ t('model.switch_hint') }}">
+          <span class="dot {{ 'on' if active_llm.ok else 'warn' }}" data-active-model-dot></span>
+          <span class="mono" data-active-model-label>{{ active_llm.connection }} · {{ active_llm.model }}</span>
+        </button>
+        <select id="composer-effort" class="effort-select" aria-label="{{ t('model.effort') }}">
+          <option value="off" {{ 'selected' if active_llm.effort == 'off' else '' }}>Off</option>
+          {% for lv in init_efforts if lv != 'off' %}
+          <option value="{{ lv }}" {{ 'selected' if active_llm.effort == lv else '' }}>{{ lv|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if run_mode %}
+      <button type="button" class="btn-stop-circle" id="composer-stop-btn" {% if run.status != 'running' %}hidden{% endif %} aria-label="{{ t('composer.stop') }}" title="{{ t('composer.stop') }}">{{ icon("stop", 14) }}</button>
+      {% endif %}
+      <button type="submit" class="btn-send-circle" id="composer-submit-btn" aria-label="{{ t('composer.send') }}" title="{{ t('composer.send') }}">{{ icon("arrow-up", 17) }}</button>
+    </div>
+  </div>
+</form>

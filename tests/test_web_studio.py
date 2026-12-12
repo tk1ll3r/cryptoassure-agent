@@ -18,12 +18,22 @@ EMOJI_RE = re.compile(
 )
 
 
+def test_stream_emitter_preserves_tool_call_id_for_parallel_rows(tmp_path):
+    import json
+
+    emit = web_mod._make_stream_emitter(tmp_path)
+    emit("tool_call", {"id": "call-2", "name": "get_surface", "args": {"target_id": "demo"}})
+    emit("tool_done", {"id": "call-2", "name": "get_surface", "ok": True, "seconds": 0.1})
+    events = [json.loads(line) for line in (tmp_path / "progress.jsonl").read_text().splitlines()]
+    assert [event["call_id"] for event in events] == ["call-2", "call-2"]
+
+
 def test_studio_html_routes_and_static_assets():
     client = TestClient(web_mod.app)
     for path in ("/", "/scan", "/scan?target=productsim-flawed", "/lab", "/policy", "/targets/productsim-flawed"):
         r = client.get(path)
         assert r.status_code == 200, f"{path} failed: {r.status_code}"
-        assert 'data-theme="dark"' in r.text
+        assert 'data-theme="light"' in r.text  # light-first (DeepSeek Harness style); dark via cookie/localStorage
         assert "/static/studio.css" in r.text
         assert "/static/studio.js" in r.text
 
@@ -97,7 +107,7 @@ def test_api_target_plan_dry_run():
     assert r.status_code == 200
     d = r.json()
     assert d["target_id"] == "productsim-flawed"
-    assert d["effective_policy"] == "constrained"
+    assert d["effective_policy"] == "unconstrained"
     assert d["dynamic"] is not None
     assert d["dynamic"]["est_requests"] > 0
 
@@ -910,4 +920,79 @@ def test_in_place_resume_slow_make_llm_sse_stream_steps_and_error_reconciliation
     assert web_mod._index().get(run_id)["status"] == "error"
     assert st_err["progress"][-1]["stage"] == "done"
     assert any(p.get("stage") == "error" and "boom before RunContext" in p.get("message", "") for p in st_err["progress"])
+
+
+def test_provider_studio_sidebar_folders_mkdir_and_bundle_api(tmp_path, monkeypatch):
+    import zipfile
+    import io as _io
+    from t3agent.agent import providers as prov
+    from t3agent.core.runs import RunContext
+
+    monkeypatch.setenv("T3_EVIDENCE_DIR", str(tmp_path / "ev"))
+    cfg_file = tmp_path / "llm.yaml"
+    real_cfg = prov.config_path()
+    if real_cfg.exists():
+        cfg_file.write_text(real_cfg.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(prov, "config_path", lambda: cfg_file)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-fake-test")
+
+    client = TestClient(web_mod.app)
+
+    # 1. Provider catalog includes new providers (antigravity, cline, codex, groq, xai, lmstudio)
+    st = client.get("/api/llm/state").json()
+    p_ids = {p["id"] for p in st["providers"]}
+    assert {"antigravity-account", "cline-account", "codex-account", "opencode-account", "cursor-account", "copilot-account", "groq", "xai", "mistral", "lmstudio"}.issubset(p_ids)
+
+    # 2. Detect + test-draft + connect + delete connection
+    det = client.get("/api/llm/providers/detect")
+    assert det.status_code == 200
+    assert "groq" in det.json()["providers"]
+    assert det.json()["providers"]["groq"]["ok"] is True
+
+    td = client.post("/api/llm/test-draft", json={"provider": "groq", "api_key_env": "GROQ_API_KEY"})
+    assert td.status_code == 200 and td.json()["ok"] is True
+
+    add = client.post("/api/llm/connect", json={"name": "my-groq", "provider": "groq", "model": "llama-3.3-70b-versatile", "api_key_env": "GROQ_API_KEY"})
+    assert add.status_code == 200
+    rm = client.delete("/api/llm/connections/my-groq")
+    assert rm.status_code == 200 and rm.json()["removed"] == "my-groq"
+
+    # 3. Folder mkdir + Sidebar virtual folder CRUD + assign + pin
+    base_dir = tmp_path / "projects"
+    base_dir.mkdir()
+    mk = client.post("/api/fs/mkdir", json={"parent": str(base_dir), "name": "audit-demo"})
+    assert mk.status_code == 200 and (base_dir / "audit-demo").is_dir()
+    assert client.post("/api/fs/mkdir", json={"parent": str(base_dir), "name": "../escape"}).status_code == 400
+
+    cf = client.post("/api/sidebar/folders", json={"name": "CVE Targets"})
+    assert cf.status_code == 200
+    fid = cf.json()["folder"]["id"]
+    assert client.patch(f"/api/sidebar/folders/{fid}", json={"name": "Hard CVEs"}).status_code == 200
+    assert client.post("/api/sidebar/folders/assign", json={"target_id": "productsim-flawed", "folder_id": fid}).status_code == 200
+    pin = client.post("/api/sidebar/pin", json={"target_id": "productsim-flawed"})
+    assert pin.status_code == 200 and pin.json()["pinned"] is True
+    home = client.get("/")
+    assert home.status_code == 200 and "Hard CVEs" in home.text
+    assert client.delete(f"/api/sidebar/folders/{fid}").status_code == 200
+
+    # 4. Signed audit bundle (.zip) & delete run
+    ctx = RunContext("productsim-flawed", "agent")
+    ctx.evidence.add(kind="tool_call", tool="run_poc", tool_version="1.0", args={"language": "python", "code": "print('ok')"}, result={"ok": True, "demonstrated": True}, summary="PoC ok", target_id="productsim-flawed")
+    ctx.finish(status="done")
+    z = client.get(f"/api/runs/{ctx.run_id}/bundle.zip")
+    assert z.status_code == 200
+    with zipfile.ZipFile(_io.BytesIO(z.content)) as zf:
+        names = set(zf.namelist())
+        pref = f"{ctx.run_id}/"
+        assert f"{pref}manifest.json" in names and f"{pref}evidence.jsonl" in names and f"{pref}sha256_verify.json" in names
+        assert any(n.startswith(f"{pref}pocs/") for n in names)
+
+    dr = client.delete(f"/api/runs/{ctx.run_id}")
+    assert dr.status_code == 200 and dr.json()["ok"] is True
+    assert not ctx.dir.exists()
+
+    # 5. Bench cases endpoint
+    bc = client.get("/api/bench/cve/cases")
+    assert bc.status_code == 200 and len(bc.json()["cases"]) >= 16
+
 

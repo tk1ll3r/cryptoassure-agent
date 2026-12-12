@@ -1,24 +1,24 @@
-"""Tool implementations exposed through the registry (pipeline + LLM agent + dashboard).
-
-Unconstrained build: read_file / list_files / http_request accept any path or URL. Scope checks
-belong in core/policy.py (PolicyGuard) and are deliberately not enforced yet.
-"""
+"""Tool implementations exposed through the registry (pipeline + LLM agent + dashboard)."""
 from __future__ import annotations
 
 import fnmatch
+import hashlib
+import json
 import os
+import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from t3agent import knowledge
 from t3agent.agent.registry import obj, tool
 from t3agent.core.runs import RunContext
 from t3agent.targets.profile import get_target, list_targets
 from t3agent.targets.client import ProductClient
-from t3agent.targets.surface import safe_headers
+from t3agent.targets.safety import (READ_ONLY, SAFE_ACTIVE, UNCONSTRAINED, check_write,
+                                    kill_switch_active, resolve_operation_mode)
+from t3agent.targets.surface import CoverageCell, SurfaceModel, normalise_path, safe_headers, url_in_scope
 from t3agent.core.util import canonical_json
-
-import hashlib
 
 S = {"type": "string"}
 I = {"type": "integer"}
@@ -28,6 +28,35 @@ SL = {"type": "array", "items": {"type": "string"}}
 
 def _short(items: list[dict[str, Any]], keys: list[str], n: int = 200) -> list[dict[str, Any]]:
     return [{k: it.get(k) for k in keys} for it in items[:n]]
+
+
+_HTTP_SECRET_FIELD = re.compile(
+    r"(?i)(?:authorization|cookie|token|secret|password|passwd|api[-_]?key|private[-_]?key|key[-_]?material|dpop|signature|nonce|jti|plaintext|ciphertext)"
+)
+
+
+def _safe_http_body(body: str) -> str:
+    """Keep JSON shape for validators while replacing credential and crypto values with hashes."""
+    try:
+        value = json.loads(body)
+    except (ValueError, TypeError):
+        return "<omitted: non-JSON response>" if body else ""
+
+    def scrub(item: Any, key: str = "") -> Any:
+        if _HTTP_SECRET_FIELD.search(key):
+            digest = hashlib.sha256(json.dumps(item, sort_keys=True, default=str).encode()).hexdigest()[:16]
+            return f"<REDACTED:sha256:{digest}>"
+        if isinstance(item, dict):
+            return {str(k): scrub(v, str(k)) for k, v in item.items()}
+        if isinstance(item, list):
+            return [scrub(v, key) for v in item[:1000]]
+        if isinstance(item, str):
+            from t3agent.core.policy import redact_text
+
+            return redact_text(item)[:4000]
+        return item
+
+    return json.dumps(scrub(value), ensure_ascii=False, separators=(",", ":"))[:20000]
 
 
 # ------------------------------------------------------------------ context
@@ -75,6 +104,77 @@ def read_file(ctx: RunContext, path: str, start_line: int = 1, end_line: int = 4
     return {"path": str(p), "start_line": start_line, "end_line": end_line, "total_lines": len(lines), "text": "\n".join(f"{i:5d}  {lines[i - 1]}" for i in range(start_line, end_line + 1))}
 
 
+@tool(
+    "crypto_hotspots",
+    "Rank functions in the target's source tree by cryptographic density (signature, token/JWT, randomness, nonce, AEAD, KDF, padding, transport, TLS, keystore). Call this early on any source repository to jump straight to the highest-risk production functions.",
+    obj({"target_id": S, "top": I}, ["target_id"]),
+    category="source",
+    summarize=lambda r: f"{len(r.get('hotspots') or [])} crypto hotspot functions",
+)
+def crypto_hotspots(ctx: RunContext, target_id: str, top: int = 25) -> dict[str, Any]:
+    from t3agent.targets.hotspots import rank
+
+    p = get_target(target_id)
+    roots = p.source_dirs()
+    root = roots[0] if len(roots) == 1 else None
+    files = list(p.iter_source_files())
+    ranked = rank(files, root=root, top=max(5, min(int(top or 25), 60)))
+    return {"target_id": target_id, "files_indexed": len(files), "hotspots": ranked}
+
+
+@tool(
+    "read_symbol",
+    "Read the exact numbered source code of a function or method by name (Python, C/C++, Go, JS/TS, Rust). Faster and more precise than paging through large files.",
+    obj({"target_id": S, "symbol": S, "file": S}, ["target_id", "symbol"]),
+    category="source",
+    summarize=lambda r: f"{r.get('symbol')}: {r.get('n_matches', 0)} match(es)",
+)
+def read_symbol(ctx: RunContext, target_id: str, symbol: str, file: str = "") -> dict[str, Any]:
+    from t3agent.targets.hotspots import read_symbol as _read_symbol
+
+    p = get_target(target_id)
+    roots = p.source_dirs()
+    root = roots[0] if len(roots) == 1 else None
+    return _read_symbol(list(p.iter_source_files()), symbol, file_hint=file, root=root)
+
+
+@tool(
+    "run_poc",
+    "Execute proof-of-concept exploit or falsification code inside a networkless, read-only Docker sandbox with the target source mounted read-only at /src (PYTHONPATH=/src:/src/src:/src/lib, NODE_PATH=/src:/src/lib:/src/node_modules). "
+    "Contract: exit 0 ONLY when the cryptographic weakness is concretely demonstrated (e.g., forged signature/token accepted, invalid padding/tag accepted, biased nonce/weak key reproduced), and exit non-zero when the code rejects the exploit. Never inspect source text files in the PoC — import/compile and exercise the real target code.",
+    obj(
+        {
+            "target_id": S,
+            "code": S,
+            "language": {"type": "string", "enum": ["python", "c", "cpp", "javascript", "js", "go", "sh"]},
+            "timeout_s": I,
+            "args": SL,
+            "env": {"type": "object", "additionalProperties": {"type": "string"}},
+        },
+        ["target_id", "code"],
+    ),
+    read_only=True,
+    category="source",
+    timeout_s=180.0,
+    summarize=lambda r: f"PoC ({r.get('language', 'python')}): {'DEMONSTRATED' if r.get('demonstrated') else 'exit ' + str(r.get('exit_code', '?'))} in {r.get('duration_s', '?')}s",
+)
+def run_poc_tool(
+    ctx: RunContext,
+    target_id: str,
+    code: str,
+    language: str = "python",
+    timeout_s: int = 60,
+    args: list[str] | None = None,
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    from t3agent.tools.sandbox import run_poc
+
+    prof = get_target(target_id)
+    dirs = prof.source_dirs()
+    src_dir = dirs[0] if dirs else None
+    return run_poc(code, language=language, source_dir=src_dir, timeout_s=timeout_s, args=args, env=env)
+
+
 # ------------------------------------------------------------------ inventory / static
 def _sbom_view(r):
     return {"n_components": r["n_components"], "n_crypto": r["n_crypto"], "notes": r["notes"], "components": _short(r["components"], ["name", "version", "version_constraint", "ecosystem", "purl", "crypto", "note"])}
@@ -90,8 +190,32 @@ def collect_sbom(ctx: RunContext, target_id: str) -> dict[str, Any]:
     return r
 
 
+_NON_PROD_CONTEXTS = {"test_code", "teaching_demo", "attack_demo", "vendored"}
+
+
+def _prioritize_findings(findings: list[dict[str, Any]], keys: list[str], prod_limit: int = 80, non_prod_limit: int = 20) -> tuple[list[dict[str, Any]], int, int]:
+    prod = [f for f in findings if f.get("context") not in _NON_PROD_CONTEXTS]
+    non_prod = [f for f in findings if f.get("context") in _NON_PROD_CONTEXTS]
+    picked = _short(prod, keys, prod_limit) + _short(non_prod, keys, non_prod_limit)
+    return picked, len(prod), len(non_prod)
+
+
+def _secrets_view(r):
+    picked, n_prod, n_non = _prioritize_findings(
+        r.get("findings") or [],
+        ["rule_id", "weakness", "cwe", "confidence", "file", "line", "context", "message", "detail"],
+        prod_limit=60,
+        non_prod_limit=15,
+    )
+    return {k: v for k, v in r.items() if k != "findings"} | {
+        "n_production": n_prod,
+        "n_non_production": n_non,
+        "findings": picked,
+    }
+
+
 @tool("scan_secrets", "Scan the target source tree for private keys, hard-coded key literals and credentials. Returns locations, key type/size and public fingerprints.", obj({"target_id": S}), category="static",
-      summarize=lambda r: f"{r['n_findings']} secret findings in {r['files_scanned']} files")
+      summarize=lambda r: f"{r['n_findings']} secret findings in {r['files_scanned']} files", llm_view=_secrets_view)
 def scan_secrets(ctx: RunContext, target_id: str) -> dict[str, Any]:
     from t3agent.tools.secrets import secrets_scan
 
@@ -99,7 +223,17 @@ def scan_secrets(ctx: RunContext, target_id: str) -> dict[str, Any]:
 
 
 def _static_view(r):
-    return {k: v for k, v in r.items() if k != "findings"} | {"findings": _short(r["findings"], ["rule_id", "weakness", "cwe", "confidence", "file", "line", "snippet", "context", "message"], 150)}
+    picked, n_prod, n_non = _prioritize_findings(
+        r.get("findings") or [],
+        ["rule_id", "weakness", "cwe", "confidence", "file", "line", "snippet", "context", "message"],
+        prod_limit=80,
+        non_prod_limit=20,
+    )
+    return {k: v for k, v in r.items() if k != "findings"} | {
+        "n_production": n_prod,
+        "n_non_production": n_non,
+        "findings": picked,
+    }
 
 
 @tool("run_static_scan", "Run the crypto-misuse Semgrep rules (Python, C/C++) over the target's source. Each result has rule id, weakness, provisional CWE, location and code line.", obj({"target_id": S, "languages": SL}, ["target_id"]), category="static",
@@ -134,25 +268,113 @@ def _dyn_view(r):
     return {"target_id": r["target_id"], "summary": r["summary"], "results": [{k: t.get(k) for k in ("test_id", "status", "summary", "issues", "evidence_id")} for t in r["results"]]}
 
 
-@tool("run_dynamic_suite", "Run dynamic tests against the live service of a target: AEAD KAT/negative tests, nonce uniqueness (sequential, concurrent, across restart), nonce predictability, GCM reuse impact, ECDSA nonce reuse, JWT forgery/expiry, key expiry/rotation, ECB, session-id entropy/predictability, TLS, log secrets. tests=[] runs the default set.",
-      obj({"target_id": S, "tests": SL, "nonce_samples": I, "level": S, "allow_state_change": B}, ["target_id"]), read_only=False, category="dynamic",
+def _mark_dynamic_coverage(ctx: RunContext, profile, result: dict[str, Any], evidence_id: str) -> list[dict[str, Any]]:
+    """Project deterministic pack results into endpoint × identity × pack coverage cells."""
+    svc = profile.service
+    if not svc:
+        return []
+    test_id = str(result.get("test_id") or "")
+    default_identity = svc.identities[0].id if svc.identities else "default"
+    targets: list[tuple[str, str, str]] = []
+    if test_id.startswith("DT-DPOP-") and svc.dpop and svc.dpop.protected:
+        targets.append((svc.dpop.protected.method.upper(), svc.dpop.protected.path, svc.dpop.identity_id or default_identity, "dpop"))
+    elif test_id.startswith("DT-JWT-") and svc.jwt:
+        op = svc.jwt.admin_check if test_id == "DT-JWT-WEAK-SECRET" and svc.jwt.admin_check else svc.jwt.protected
+        if op:
+            targets.append((op.method.upper(), op.path, svc.jwt.test_identity_id or default_identity, "jwt"))
+    elif test_id == "DT-RACE-QUOTA":
+        for probe in svc.business_logic:
+            targets.append((probe.request.method.upper(), probe.request.path, probe.identity_id or default_identity, "business_logic"))
+    elif test_id == "DT-CORS-CREDENTIALS" and svc.cors_probe:
+        op = svc.cors_probe.request
+        targets.append((op.method.upper(), op.path, svc.cors_probe.identity_id or default_identity, "cors"))
+    elif test_id.startswith(("DT-NONCE-", "DT-GCM-", "DT-AEAD-")) and svc.crypto_api:
+        op = svc.crypto_api.encrypt or svc.crypto_api.decrypt
+        if op:
+            targets.append((op.method.upper(), op.path, default_identity, "crypto"))
+    elif test_id in {"DT-KEY-ROTATION", "DT-KEY-EXPIRED-USE"} and svc.crypto_api:
+        op = svc.crypto_api.key_rotate if test_id == "DT-KEY-ROTATION" else svc.crypto_api.encrypt
+        if op:
+            targets.append((op.method.upper(), op.path, default_identity, "crypto"))
+
+    status = str(result.get("status") or "ERROR")
+    coverage_status = "skipped" if status == "SKIP" else "blocked" if status == "ERROR" else "tested"
+    updates = []
+    surface_path = ctx.dir / "surface.json"
+    surface = None
+    if surface_path.exists():
+        surface = SurfaceModel.model_validate_json(surface_path.read_text(encoding="utf-8"))
+        for method, raw_path, identity_id, pack in targets:
+            parsed_path = urlsplit(raw_path)
+            path = normalise_path(parsed_path.path if parsed_path.scheme else raw_path.split("?", 1)[0])
+            endpoint = f"{method} {path}"
+            cell = next((c for c in surface.coverage if c.endpoint == endpoint and c.identity_id == identity_id
+                         and c.pack == pack and c.object_id is None), None)
+            if cell is None:
+                cell = CoverageCell(endpoint=endpoint, identity_id=identity_id, pack=pack)
+                surface.coverage.append(cell)
+            status_rank = {"untested": 0, "skipped": 1, "blocked": 2, "tested": 3}
+            if status_rank.get(coverage_status, 0) >= status_rank.get(cell.status, 0):
+                cell.status = coverage_status
+            reason = f"{test_id}: {result.get('summary', '')}"
+            cell.reason = (cell.reason + "; " + reason if cell.reason else reason)[:500]
+            cell.evidence_ids = list(dict.fromkeys(cell.evidence_ids + [evidence_id]))
+            updates.append(cell.model_dump(mode="json"))
+        ctx.save_artifact("surface", surface.model_dump(mode="json"))
+
+    hypothesis_path = ctx.dir / "hypotheses.json"
+    if hypothesis_path.exists() and targets:
+        from t3agent.agent.hypotheses import HypothesisQueue
+
+        queue = HypothesisQueue.model_validate_json(hypothesis_path.read_text(encoding="utf-8"))
+        for method, raw_path, identity_id, pack in targets:
+            parsed_path = urlsplit(raw_path)
+            path = parsed_path.path if parsed_path.scheme else raw_path.split("?", 1)[0]
+            endpoint = f"{method} {normalise_path(path)}"
+            cell = next((c for c in queue.coverage if c.endpoint == endpoint and c.identity_id == identity_id
+                         and c.pack == pack and c.object_id is None), None)
+            if cell:
+                status_rank = {"untested": 0, "skipped": 1, "blocked": 2, "tested": 3}
+                if status_rank.get(coverage_status, 0) >= status_rank.get(cell.status, 0):
+                    cell.status = coverage_status
+                reason = f"{test_id}: {result.get('summary', '')}"
+                cell.reason = (cell.reason + "; " + reason if cell.reason else reason)[:500]
+                cell.evidence_ids = list(dict.fromkeys(cell.evidence_ids + [evidence_id]))
+        ctx.save_artifact("hypotheses", queue.model_dump(mode="json"))
+    return updates
+
+
+@tool("run_dynamic_suite", "Run deterministic crypto/nonce, DPoP replay and claim-mutation, JWT forgery/expiry/admin-impact, cookie CORS, configured race, key lifecycle, TLS and log tests against the scoped service. Use the hypothesis validators for object and role authorization. tests=[] runs the profile-supported default set.",
+      obj({"target_id": S, "tests": SL, "nonce_samples": I, "level": S}, ["target_id"]), read_only=False, category="dynamic",
       summarize=lambda r: f"{r['summary']}", llm_view=_dyn_view, timeout_s=300.0)
-def run_dynamic_suite(ctx: RunContext, target_id: str, tests: list[str] | None = None, nonce_samples: int = 1500, level: str = "", allow_state_change: bool = False) -> dict[str, Any]:
+def run_dynamic_suite(ctx: RunContext, target_id: str, tests: list[str] | None = None, nonce_samples: int = 1500, level: str = "") -> dict[str, Any]:
     from t3agent.tools.dynamic.suite import TestEnv, run_one, select_tests
 
     prof = get_target(target_id)
     if not prof.service:
         return {"target_id": target_id, "summary": "target has no service", "results": []}
+    mode = resolve_operation_mode(ctx, prof)
+    state_ok = mode == UNCONSTRAINED or (mode == SAFE_ACTIVE and bool((ctx.manifest.options or {}).get("allow_state_change")))
+    if state_ok and mode == SAFE_ACTIVE and not prof.is_lab:
+        wp = prof.service.write_policy if prof.service else None
+        state_ok = bool(wp and wp.enabled)
+    if kill_switch_active(ctx):
+        state_ok = False
+        mode = READ_ONLY
     key = f"dyn_env:{target_id}"
     env = ctx.cache.get(key) or TestEnv(prof, params={"nonce_samples": nonce_samples})
-    env.params.update({"level": level or env.params.get("level"), "allow_state_change": allow_state_change or env.params.get("allow_state_change", False)})
+    env.params.update({"level": level or env.params.get("level"), "allow_state_change": state_ok, "operation_mode": mode})
     ctx.cache[key] = env
     out = []
     for tid in select_tests(tests, prof):
         ctx.emit("dynamic", f"{tid} ...", test=tid)
         res = run_one(env, tid).to_dict()
+        from t3agent.core.policy import SecretRedactor
+
+        res = SecretRedactor().redact(f"dynamic:{tid}", res)
         rec = ctx.evidence.add(kind="observation", tool=f"dynamic:{tid}", tool_version="1.0", args={"target_id": target_id}, result=res, summary=f"{tid} {res['status']}: {res['summary']}"[:500], target_id=target_id)
         res["evidence_id"] = rec.evidence_id
+        res["coverage_updates"] = _mark_dynamic_coverage(ctx, prof, res, rec.evidence_id)
         out.append(res)
         ctx.emit("dynamic", f"{tid} {res['status']}", test=tid, status=res["status"])
     counts: dict[str, int] = {}
@@ -181,6 +403,16 @@ def http_request(ctx: RunContext, method: str, url: str, body: str = "", headers
     if not prof.service:
         raise ValueError(f"target '{prof.id}' has no configured service")
     method = method.upper()
+    eng = prof.engagement
+    if not url_in_scope(url, prof.service.base_url,
+                        scope_hosts=eng.scope_hosts if eng else None,
+                        scope_paths=eng.scope_paths if eng else None):
+        hosts = sorted(set((eng.scope_hosts if eng else []) + [urlsplit(prof.service.base_url).hostname or ""]))
+        raise ValueError(f"http_request URL is outside the configured service origin and engagement scope {hosts}")
+    path = urlsplit(url).path or "/"
+    write_ok, write_reason = check_write(ctx, prof, method, path)
+    if not write_ok:
+        raise ValueError(write_reason)
     request_shape = {"method": method, "url": url, "body": body, "headers": headers or {}, "identity_id": identity_id or "default"}
     request_fingerprint = hashlib.sha256(canonical_json(request_shape)).hexdigest()
     with ProductClient(prof, identity_id=identity_id) as pc:
@@ -191,7 +423,7 @@ def http_request(ctx: RunContext, method: str, url: str, body: str = "", headers
         "status": r.status_code,
         "headers": safe_headers(r.headers),
         "body_sha256": hashlib.sha256(r.content).hexdigest(),
-        "body": r.text[:20000],
+        "body": _safe_http_body(r.text),
     }
 
 
@@ -221,6 +453,11 @@ def remediation_template(ctx: RunContext, remediation_id: str) -> dict[str, Any]
 def lab_control(ctx: RunContext, action: str, service: str = "") -> dict[str, Any]:
     from t3agent.lab.manager import LabManager
 
+    if action != "status":
+        prof = get_target(ctx.manifest.target_id)
+        mode = resolve_operation_mode(ctx, prof)
+        if mode == READ_ONLY or kill_switch_active(ctx):
+            raise ValueError("read-only operation mode or kill switch blocks lab control actions")
     m = LabManager()
     if action == "status":
         return {"services": m.status()}
@@ -426,6 +663,9 @@ def inspect_telemetry(ctx: RunContext, target_id: str, limit: int = 500) -> dict
 def run_retest(ctx: RunContext, baseline_run_id: str, target_id: str = "") -> dict[str, Any]:
     from t3agent.agent.retest import retest as _retest
 
+    prof = get_target(ctx.manifest.target_id)
+    if resolve_operation_mode(ctx, prof) == READ_ONLY or kill_switch_active(ctx):
+        raise ValueError("read-only operation mode or kill switch blocks retest requests; use safe-active or unconstrained-authorized")
     new_ctx, diff = _retest(baseline_run_id, target_id=target_id or None)
     return {
         "baseline_run_id": baseline_run_id,

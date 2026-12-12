@@ -244,3 +244,74 @@ def test_cli_account_runner_cooperative_cancel(monkeypatch, tmp_path):
     assert ctx.artifacts["agent"]["stop"] == "cancelled"
     assert ctx.artifacts["transcript"]["stop"] == "cancelled"
     assert ctx.evidence.verify()["ok"]
+
+
+def test_extended_account_cli_invocations_and_parsers(monkeypatch, tmp_path):
+    monkeypatch.setenv("T3_EVIDENCE_DIR", str(tmp_path))
+    prof = get_target("productsim-flawed")
+    ctx = RunContext(prof.id, "agent")
+
+    # codex-account aliases Codex CLI
+    cmd_cx, stdin_cx, _, _ = build_cli_invocation(
+        Connection("codex-account", "codex-account"), "gpt-5.4", "high", "SYS", "USR",
+        ctx=ctx, prof=prof, mode="agent", policy_mode="constrained", work_dir=tmp_path / "cx", options={},
+    )
+    assert "exec" in cmd_cx and "--ephemeral" in cmd_cx and "USR" in (stdin_cx or "")
+
+    # antigravity-account writes .agents/mcp_config.json and puts --output-format before -p
+    cmd_ag, stdin_ag, cwd_ag, _ = build_cli_invocation(
+        Connection("antigravity-account", "antigravity-account"), "gemini-4-neon-high", "high", "SYS", "USR",
+        ctx=ctx, prof=prof, mode="agent", policy_mode="constrained", work_dir=tmp_path / "ag", options={},
+    )
+    assert cmd_ag.index("--output-format") < cmd_ag.index("-p") and stdin_ag is None
+    assert (cwd_ag / ".agents" / "mcp_config.json").exists()
+
+    # cline-account sets CLINE_MCP_SETTINGS_PATH and runs --json --auto-approve
+    cmd_cl, stdin_cl, cwd_cl, env_cl = build_cli_invocation(
+        Connection("cline-account", "cline-account"), "claude-sonnet-4-6", "high", "SYS", "USR",
+        ctx=ctx, prof=prof, mode="agent", policy_mode="constrained", work_dir=tmp_path / "cl", options={},
+    )
+    assert "--json" in cmd_cl and stdin_cl is None
+    assert Path(env_cl["CLINE_MCP_SETTINGS_PATH"]).exists()
+
+    # opencode-account writes opencode.json with mcp.t3agent
+    cmd_oc, _, cwd_oc, _ = build_cli_invocation(
+        Connection("opencode-account", "opencode-account"), "auto", "high", "SYS", "USR",
+        ctx=ctx, prof=prof, mode="agent", policy_mode="constrained", work_dir=tmp_path / "oc", options={},
+    )
+    assert "run" in cmd_oc and "--format" in cmd_oc
+    oc_cfg = json.loads((cwd_oc / "opencode.json").read_text(encoding="utf-8"))
+    assert oc_cfg["mcp"]["t3agent"]["type"] == "local"
+
+    # cursor-account & copilot-account build valid isolated workspaces
+    cmd_cu, _, cwd_cu, _ = build_cli_invocation(
+        Connection("cursor-account", "cursor-account"), "auto", "high", "SYS", "USR",
+        ctx=ctx, prof=prof, mode="agent", policy_mode="constrained", work_dir=tmp_path / "cu", options={},
+    )
+    assert "--output-format" in cmd_cu and (cwd_cu / ".cursor" / "mcp.json").exists()
+
+    cmd_cp, _, cwd_cp, _ = build_cli_invocation(
+        Connection("copilot-account", "copilot-account"), "claude-sonnet-4.5", "high", "SYS", "USR",
+        ctx=ctx, prof=prof, mode="agent", policy_mode="constrained", work_dir=tmp_path / "cp", options={},
+    )
+    assert "--output-format" in cmd_cp and (cwd_cp / ".copilot" / "mcp-config.json").exists()
+
+    # Event parsers for new providers
+    ev_ag = parse_cli_event("antigravity-account", json.dumps({
+        "event": "step_update",
+        "step_update": {"text_delta": "checking nonce", "usage": {"input_tokens": 120, "output_tokens": 30, "cache_read_tokens": 50}},
+    }))
+    assert any(k == "text" and v == "checking nonce" for k, v in ev_ag)
+    assert any(k == "usage_raw" and v["cache_read_input_tokens"] == 50 for k, v in ev_ag)
+
+    ev_ag_res = parse_cli_event("antigravity-account", json.dumps({
+        "event": "result", "result": {"status": "SUCCESS", "response": "ok", "num_turns": 3},
+    }))
+    assert ev_ag_res[0][0] == "result" and ev_ag_res[0][1]["num_turns"] == 3
+
+    ev_oc = parse_cli_event("opencode-account", json.dumps({"type": "text", "part": {"text": "found bug"}}))
+    assert ev_oc == [("text", "found bug")]
+
+    ev_cl = parse_cli_event("cline-account", json.dumps({"type": "agent_event", "event": {"type": "content_update", "text": "scanning"}}))
+    assert ev_cl == [("text", "scanning")]
+

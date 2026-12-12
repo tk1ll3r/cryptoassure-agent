@@ -10,17 +10,19 @@ it must reject; the request itself is a normal read of the configured protected 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
 from typing import Any
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 from t3agent.targets.adapter import ApiNotSupported
 from t3agent.targets.client import render
 from t3agent.targets.dpop import DPoPKey
+from t3agent.targets.surface import same_origin
 DPOP_ORDER = [
-    "DT-DPOP-VALID", "DT-DPOP-NO-PROOF", "DT-DPOP-REPLAY", "DT-DPOP-ATH", "DT-DPOP-HTM", "DT-DPOP-HTU",
+    "DT-DPOP-VALID", "DT-DPOP-NO-PROOF", "DT-DPOP-REPLAY", "DT-DPOP-ATH", "DT-DPOP-HTM", "DT-DPOP-HTU", "DT-DPOP-CROSS-ORIGIN",
     "DT-DPOP-IAT", "DT-DPOP-JTI", "DT-DPOP-ALG-NONE", "DT-DPOP-TYP", "DT-DPOP-JWK-MISMATCH", "DT-DPOP-TOKEN-BINDING",
 ]
 
@@ -97,8 +99,19 @@ def _accepted(env: TestEnv, status: int) -> bool:
 
 def _context(env: TestEnv) -> dict[str, Any]:
     spec = _spec(env)
+    protected_url = _htu(env)
+    raw_path = render(spec.protected.path, {})
+    actual_protected_url = raw_path if raw_path.startswith(("http://", "https://")) else urljoin(
+        env.profile.service.base_url.rstrip("/") + "/", raw_path.lstrip("/")
+    )
+    if not same_origin(actual_protected_url, env.profile.service.base_url):
+        raise ApiNotSupported("DPoP protected operation must stay on the configured service origin")
+    if spec.token_url:
+        token_url = urljoin(env.profile.service.base_url.rstrip("/") + "/", spec.token_url)
+        if not same_origin(token_url, env.profile.service.base_url):
+            raise ApiNotSupported("DPoP token endpoint must stay on the configured service origin")
     token, key = _token_and_key(env)
-    htu = _htu(env)
+    htu = protected_url
     op = spec.protected
     proof = key.proof(op.method, htu, access_token=token)
     r = _call(env, token, proof)
@@ -125,7 +138,10 @@ def _reject_or_fail(env: TestEnv, test_id: str, ctx: dict[str, Any], proof: str 
     r = _call(env, ctx["token"], proof)
     accepted = _accepted(env, r.status_code)
     res = TestResult(test_id, TESTS[test_id]["title"], "FAIL" if accepted else "PASS",
-                     observations={"status": r.status_code, "accepted": accepted, "baseline_status": ctx["baseline_status"]})
+                     observations={"status": r.status_code, "accepted": accepted, "baseline_status": ctx["baseline_status"],
+                                   "baseline_proof_sha256": hashlib.sha256(ctx["proof"].encode()).hexdigest(),
+                                   "mutated_proof_sha256": hashlib.sha256(proof.encode()).hexdigest() if proof else None,
+                                   "same_proof_as_control": bool(proof and proof == ctx["proof"])})
     if accepted:
         res.issues.append({"weakness": weakness, "summary": f"server accepted {what} (HTTP {r.status_code})"})
         res.summary = res.issues[0]["summary"]
@@ -176,6 +192,17 @@ def t_htu(env: TestEnv) -> TestResult:
     ctx = _context(env)
     proof = _mutate(env, ctx, htu=ctx["htu"].rstrip("/") + "/t3-dpop-wrong-htu")
     return _reject_or_fail(env, "DT-DPOP-HTU", ctx, proof, "dpop_htu_mismatch", "a proof for a different htu")
+
+
+@dtest("DT-DPOP-CROSS-ORIGIN", "A proof bound to a different origin is rejected", ["SR-04"], needs=("dpop",), est=3)
+def t_cross_origin(env: TestEnv) -> TestResult:
+    ctx = _context(env)
+    parts = urlsplit(ctx["htu"])
+    wrong_origin = urlunsplit(("https" if parts.scheme != "https" else "http", "t3.invalid",
+                               parts.path, parts.query, ""))
+    proof = _mutate(env, ctx, htu=wrong_origin)
+    return _reject_or_fail(env, "DT-DPOP-CROSS-ORIGIN", ctx, proof, "dpop_cross_origin",
+                           "a proof bound to the unrelated origin https://t3.invalid")
 
 
 @dtest("DT-DPOP-IAT", "A stale proof (iat outside the accepted window) is rejected", ["SR-04", "SR-02"], needs=("dpop",), est=3)

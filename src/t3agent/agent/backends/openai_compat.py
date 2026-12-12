@@ -39,7 +39,13 @@ DEFAULT_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
     "openrouter": "https://openrouter.ai/api/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "xai": "https://api.x.ai/v1",
+    "mistral": "https://api.mistral.ai/v1",
+    "together": "https://api.together.xyz/v1",
     "ollama": "http://127.0.0.1:11434/v1",
+    "lmstudio": "http://127.0.0.1:1234/v1",
+    "litellm": "http://127.0.0.1:4000/v1",
     "openai-compat": "http://127.0.0.1:8000/v1",
 }
 
@@ -48,7 +54,13 @@ DEFAULT_API_KEY_ENVS = {
     "openai": "OPENAI_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "xai": "XAI_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "together": "TOGETHER_API_KEY",
     "ollama": "",
+    "lmstudio": "",
+    "litellm": "LITELLM_API_KEY",
     "openai-compat": "OPENAI_API_KEY",
 }
 
@@ -244,7 +256,7 @@ class OpenAICompatBackend:
             "stream": True,
             "max_tokens": self.max_tokens,
         }
-        if self.conn.provider in ("deepseek", "openai", "openrouter", "gemini", "openai-compat"):
+        if self.conn.provider in ("deepseek", "openai", "openrouter", "gemini", "groq", "xai", "together", "litellm", "openai-compat"):
             payload["stream_options"] = {"include_usage": True}
         if tools:
             payload["tools"] = to_openai_tools(tools)
@@ -260,10 +272,10 @@ class OpenAICompatBackend:
             elif tm == "enabled" or self.model == "deepseek-reasoner" or self.effort in ("low", "medium", "high", "xhigh", "max"):
                 payload["thinking"] = {"type": "enabled"}
 
-        # OpenAI / Gemini / OpenRouter / OpenAI-Compat reasoning_effort where supported
+        # OpenAI / Gemini / OpenRouter / xAI / Groq / OpenAI-Compat reasoning_effort where supported
         supports_re = (
             (self.info is not None and self.info.supports_reasoning_effort)
-            or (self.info is None and self.conn.provider in ("openai", "gemini", "openrouter", "openai-compat"))
+            or (self.info is None and self.conn.provider in ("openai", "gemini", "openrouter", "xai", "groq", "litellm", "openai-compat"))
         )
         if self.effort and self.effort != "off" and supports_re:
             eff_map = {"xhigh": "high", "max": "high"}

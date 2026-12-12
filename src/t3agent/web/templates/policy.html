@@ -1,23 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Policy &amp; Guardrails{% endblock %}
-
-{% block topbar_left %}
-  <span class="topbar-title">Policy &amp; Guardrails</span>
-  <span class="pill {{ 'pill-accent' if policy.mode == 'constrained' else 'pill-info' }}">{{ policy.mode }}</span>
-{% endblock %}
+{% block title %}{{ t('policy.title') }}{% endblock %}
+{% block topbar_left %}<span class="topbar-title">{{ t('policy.title') }}</span><span class="pill pill-accent">{{ policy.mode }}</span>{% endblock %}
 
 {% block content %}
-<div class="hero-header" style="margin-bottom:18px">
+<div class="hero-header">
   <div>
-    <h1>Chính sách ràng buộc &amp; rào chắn an toàn</h1>
-    <p>Mọi lời gọi tool từ Studio, CLI, MCP Gateway hay Pipeline đều đi qua <code>ToolRegistry.invoke</code>: <code>guard.check → handler → redactor.redact → evidence store</code>.</p>
+    <h1>{{ t('policy.heading') }}</h1>
+    <p>{{ t('policy.subtitle') }} <code>guard.check → handler → redactor.redact → evidence store</code>.</p>
   </div>
 </div>
 
 <div class="table-wrap">
   <table>
     <tbody>
-      <tr><th style="width:220px">Chế độ hiện tại</th><td><span class="pill pill-accent mono">{{ policy.mode }}</span></td></tr>
+      <tr><th class="th-w">{{ t('policy.current') }}</th><td><span class="pill pill-accent mono">{{ policy.mode }}</span></td></tr>
       <tr><th>PolicyGuard</th><td class="mono">{{ policy.guard }}</td></tr>
       <tr><th>SecretRedactor (CR-06)</th><td class="mono">{{ policy.redactor }}</td></tr>
       <tr><th>UntrustedContent</th><td class="mono">{{ policy.untrusted_content }}</td></tr>
@@ -26,21 +22,16 @@
   </table>
 </div>
 
-<h2 class="section-title">Cấu hình configs/policy.yaml</h2>
+<h2 class="section-title">configs/policy.yaml</h2>
 <pre>{{ policy.config|pretty }}</pre>
 
-<h2 class="section-title">Danh mục Tool được kiểm soát ({{ tools|length }})</h2>
+<h2 class="section-title">{{ t('policy.tools', n=tools|length) }}</h2>
 <div class="table-wrap">
   <table>
-    <thead><tr><th>Tool</th><th>Nhóm</th><th>Read-only</th><th>Mô tả</th></tr></thead>
+    <thead><tr><th>Tool</th><th>{{ t('policy.group') }}</th><th>Read-only</th><th>{{ t('lab.desc') }}</th></tr></thead>
     <tbody>
-      {% for t in tools %}
-      <tr>
-        <td class="mono"><b>{{ t.name }}</b></td>
-        <td><span class="pill">{{ t.category }}</span></td>
-        <td>{{ 'có' if t.read_only else 'không' }}</td>
-        <td class="small muted">{{ t.description }}</td>
-      </tr>
+      {% for tool in tools %}
+      <tr><td class="mono"><b>{{ tool.name }}</b></td><td><span class="pill">{{ tool.category }}</span></td><td>{{ t('common.yes') if tool.read_only else t('common.no') }}</td><td class="small muted">{{ tool.description }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

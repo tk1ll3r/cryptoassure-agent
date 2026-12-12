@@ -59,6 +59,47 @@ class _FakeClient:
         self.beta = _B()
 
 
+def test_mcp_state_persists_validator_findings_and_reserves_ids(monkeypatch, tmp_path):
+    from t3agent.agent.findings import make_finding
+    from t3agent.harness.mcp_server import HarnessMCPServer
+
+    monkeypatch.setenv("T3_EVIDENCE_DIR", str(tmp_path))
+    prof = get_target("productsim-flawed")
+    ctx = RunContext(prof.id, "agent")
+    rec = ctx.evidence.add(kind="observation", tool="test", result={}, target_id=prof.id)
+    finding = make_finding(ctx, weakness="idor", title="test", description="", target_id=prof.id,
+                           evidence_ids=[rec.evidence_id], detectors=["test"])
+    ctx.add_finding(finding)
+    HarnessMCPServer(ctx, prof, options={"coverage_advisory": False})._persist_state()
+    state = json.loads((ctx.dir / "mcp_state.json").read_text())
+    assert [f["finding_id"] for f in state["agent_findings"]] == [finding.finding_id]
+    ctx.reserve_finding_ids([finding.model_copy(update={"finding_id": f"{ctx.run_id}:F007"})])
+    assert ctx.new_finding_id() == f"{ctx.run_id}:F008"
+
+
+def test_safe_tool_args_redacts_streamed_credentials_and_query_values():
+    from t3agent.agent.registry import safe_tool_args
+
+    secret = "stream-only-client-secret"
+    safe = safe_tool_args({
+        "url": f"https://mock.example/api?access_token={secret}&id=public-id",
+        "body": {"client_secret": secret, "message": "nonsecret"},
+    })
+    encoded = json.dumps(safe)
+    assert secret not in encoded
+    assert "public-id" in encoded
+    assert "REDACTED" in encoded and "access_token=%3CREDACTED%3E" in encoded
+
+
+def test_first_message_injects_bootstrap_discovery_plan():
+    from t3agent.agent import prompts
+
+    plan = "<AUTO_DISCOVERY_PLAN>\nSurface: 3 endpoints, hypotheses ready\n</AUTO_DISCOVERY_PLAN>"
+    text = prompts.first_message(get_target("productsim-flawed"), mode="agent", task=None,
+                                 options={"bootstrap_plan": plan})
+    assert plan in text
+
+
 def test_secret_redactor_cr06_and_deny_by_default_guard(monkeypatch, tmp_path):
     monkeypatch.setenv("MY_APP_API_KEY", "super_secret_prod_token_987654321")
     sample = (
@@ -85,6 +126,7 @@ def test_secret_redactor_cr06_and_deny_by_default_guard(monkeypatch, tmp_path):
     assert guard.check(ToolCall(name="read_file", args={"path": "lab/productsim/flawed_impl.py"}, target_id="productsim-flawed")).allow
     assert not guard.check(ToolCall(name="http_request", args={"method": "GET", "url": "https://evil.example.com/steal"}, target_id="productsim-flawed")).allow
     assert not guard.check(ToolCall(name="http_request", args={"method": "POST", "url": "http://127.0.0.1:8086/api/login"}, target_id="productsim-flawed")).allow
+    assert not guard.check(ToolCall(name="http_request", args={"method": "GET", "url": "http://169.254.169.254/latest/meta-data"}, target_id="productsim-flawed")).allow
 
 
 def test_tool_result_pruner_prefix_compactor_and_read_evidence(monkeypatch, tmp_path):
@@ -130,7 +172,7 @@ def test_checkpoint_resume_and_doom_loop(monkeypatch, tmp_path):
         return _msg([_tu(1, "search_code", {"target_id": "productsim-flawed", "query": "random"})])
 
     llm1 = LLM(Connection("t", "anthropic"), "claude-opus-5-5", client=_FakeClient(script1))
-    ctx1 = run_agent("productsim-flawed", options={"no_report": True, "no_dynamic": True, "llm": {"max_turns": 1}}, llm=llm1)
+    ctx1 = run_agent("productsim-flawed", options={"no_report": True, "no_dynamic": True, "coverage_advisory": False, "llm": {"max_turns": 1}}, llm=llm1)
     assert ctx1.artifacts["agent"]["stop"] == "max_turns"
     assert (ctx1.dir / "checkpoint.json").exists()
 

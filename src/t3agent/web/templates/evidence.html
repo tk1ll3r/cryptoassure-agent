@@ -1,34 +1,25 @@
 {% extends "base.html" %}
 {% block title %}{{ rec.evidence_id }}{% endblock %}
-
-{% block topbar_left %}
-  <a href="/runs/{{ run_id }}" class="btn btn-sm">Quay lại {{ run_id[-9:] }}</a>
-  <span class="topbar-title mono">{{ rec.evidence_id }}</span>
-{% endblock %}
+{% block topbar_left %}<a href="/runs/{{ run_id }}" class="btn btn-sm">{{ t('evidence.back', id=run_id[-9:]) }}</a><span class="topbar-title mono">{{ rec.evidence_id }}</span>{% endblock %}
 
 {% block content %}
-<div class="hero-header" style="margin-bottom:16px">
-  <div>
-    <h1 class="mono">{{ rec.evidence_id }}</h1>
-    <p>{{ rec.summary }}</p>
-  </div>
-  <a href="/runs/{{ run_id }}" class="btn btn-sm">Mở phiên trong Studio</a>
+<div class="hero-header">
+  <div><h1 class="mono">{{ rec.evidence_id }}</h1><p>{{ rec.summary }}</p></div>
+  <a href="/runs/{{ run_id }}" class="btn btn-sm">{{ t('evidence.open_run') }}</a>
 </div>
-
 <div class="table-wrap">
   <table>
     <tbody>
-      <tr><th style="width:200px">Loại</th><td><span class="pill">{{ rec.kind }}</span></td></tr>
+      <tr><th class="th-w">{{ t('evidence.kind') }}</th><td><span class="pill">{{ rec.kind }}</span></td></tr>
       <tr><th>Tool</th><td class="mono">{{ rec.tool or '-' }} {{ rec.tool_version or '' }}</td></tr>
-      <tr><th>Thời điểm</th><td class="mono">{{ rec.ts }}</td></tr>
-      <tr><th>Tóm tắt</th><td>{{ rec.summary }}</td></tr>
-      <tr><th>Tham số</th><td><pre style="margin:0">{{ rec.args|pretty }}</pre></td></tr>
-      <tr><th>SHA-256 kết quả</th><td class="mono small" style="word-break:break-all">{{ rec.result_sha256 }}<div class="muted">{{ rec.result_path }}</div></td></tr>
-      <tr><th>Chuỗi hash</th><td class="mono small" style="word-break:break-all">{{ rec.prev_hash }}<br>→ {{ rec.hash }}</td></tr>
+      <tr><th>{{ t('evidence.time') }}</th><td class="mono">{{ rec.ts }}</td></tr>
+      <tr><th>{{ t('evidence.summary') }}</th><td>{{ rec.summary }}</td></tr>
+      <tr><th>{{ t('evidence.args') }}</th><td><pre class="flush">{{ rec.args|pretty }}</pre></td></tr>
+      <tr><th>SHA-256</th><td class="mono small break">{{ rec.result_sha256 }}<div class="muted">{{ rec.result_path }}</div></td></tr>
+      <tr><th>{{ t('evidence.chain') }}</th><td class="mono small break">{{ rec.prev_hash }}<br>→ {{ rec.hash }}</td></tr>
     </tbody>
   </table>
 </div>
-
-<h2 class="section-title">Kết quả thô (JSON)</h2>
+<h2 class="section-title">{{ t('evidence.raw') }}</h2>
 <pre>{{ result|pretty }}</pre>
 {% endblock %}

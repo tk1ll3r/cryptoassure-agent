@@ -1,140 +1,109 @@
 {% extends "base.html" %}
-{% block title %}Mục tiêu &amp; quét cấu hình{% endblock %}
+{% block title %}{{ t('scan.title') }}{% endblock %}
 
-{% block topbar_left %}
-  <span class="topbar-title">Mục tiêu &amp; quét cấu hình nâng cao</span>
-{% endblock %}
+{% block topbar_left %}<span class="topbar-title">{{ t('scan.title') }}</span>{% endblock %}
 
 {% block content %}
 <script id="scan-llm-state" type="application/json">{{ llm_state | tojson }}</script>
 
-<div class="hero-header" style="margin-bottom:18px">
+<div class="hero-header">
   <div>
-    <h1>Cấu hình quét chi tiết</h1>
-    <p>Chọn mục tiêu, model, mức suy luận (reasoning effort), các bài test động và xem trước kế hoạch trước khi khởi chạy.</p>
+    <h1>{{ t('scan.heading') }}</h1>
+    <p>{{ t('scan.subtitle') }}</p>
   </div>
-  <a href="/" class="btn btn-sm">Mở trong Studio</a>
+  <a href="/" class="btn btn-sm">{{ t('scan.open_studio') }}</a>
 </div>
 
-<form method="post" action="/scan" class="card" style="display:flex;flex-direction:column;gap:16px">
+<form method="post" action="/scan" class="card form-card">
   <div class="form-grid">
     <label class="field">
-      <span>Workspace / mục tiêu</span>
-      <select class="select mono" name="target" required onchange="location.href='/scan?target='+encodeURIComponent(this.value)">
-        {% if not selected %}<option value="">Chọn mục tiêu</option>{% endif %}
-        {% for t in targets %}
-          <option value="{{ t.id }}" {{ 'selected' if t.id == selected else '' }}>{{ t.id }} ({{ t.kind }}, {{ t.environment }})</option>
+      <span>{{ t('scan.target') }}</span>
+      <select class="select mono" name="target" required data-nav-on-change="/scan?target=">
+        {% if not selected %}<option value="">{{ t('scan.choose_target') }}</option>{% endif %}
+        {% for tg in targets %}
+          <option value="{{ tg.id }}" {{ 'selected' if tg.id == selected else '' }}>{{ tg.id }} ({{ tg.kind }}, {{ tg.environment }})</option>
         {% endfor %}
       </select>
     </label>
-
     <label class="field">
-      <span>Chế độ chạy</span>
+      <span>{{ t('scan.mode') }}</span>
       <select class="select" name="mode">
-        <option value="agent">Agent (LLM + Harness)</option>
-        <option value="pipeline">Pipeline (Deterministic)</option>
-        <option value="llm-only">LLM only (Baseline)</option>
+        <option value="agent">{{ t('mode.agent') }}</option>
+        <option value="pipeline">{{ t('mode.pipeline') }}</option>
+        <option value="llm-only">{{ t('mode.llm_only') }}</option>
       </select>
     </label>
-
     <label class="field">
-      <span>Provider / tài khoản</span>
+      <span>{{ t('scan.connection') }}</span>
       <select class="select mono" name="connection" id="scan-conn-select">
         {% for c in llm_connections %}
           <option value="{{ c.name }}" {{ 'selected' if c.name == default_connection else '' }}>{{ c.name }} ({{ c.provider }})</option>
         {% endfor %}
       </select>
     </label>
-
     <label class="field">
       <span>Model</span>
       {% set def_conn_obj = (llm_state.connections | selectattr('name', 'equalto', default_connection) | list | first) or (llm_state.connections | first) %}
       {% set def_model = (llm_state.default.model if llm_state and llm_state.default else '') %}
       <select class="select mono" name="model" id="scan-model-select">
         {% if def_conn_obj %}
-          {% for m in def_conn_obj.models %}
-            <option value="{{ m.id }}" {{ 'selected' if m.id == def_model else '' }}>{{ m.id }}</option>
-          {% endfor %}
-        {% else %}
-          <option value="">Auto</option>
-        {% endif %}
+          {% for mm in def_conn_obj.models %}<option value="{{ mm.id }}" {{ 'selected' if mm.id == def_model else '' }}>{{ mm.id }}</option>{% endfor %}
+        {% else %}<option value="">Auto</option>{% endif %}
       </select>
     </label>
-
     <label class="field">
-      <span>Mức suy luận (Effort)</span>
+      <span>Effort</span>
       {% set def_eff = (llm_state.default.effort if llm_state and llm_state.default else 'high') %}
       <select class="select" name="effort" id="scan-effort-select">
-        <option value="off" {{ 'selected' if def_eff == 'off' else '' }}>Off</option>
-        <option value="low" {{ 'selected' if def_eff == 'low' else '' }}>Low</option>
-        <option value="medium" {{ 'selected' if def_eff == 'medium' else '' }}>Medium</option>
-        <option value="high" {{ 'selected' if def_eff == 'high' else '' }}>High</option>
-        <option value="xhigh" {{ 'selected' if def_eff == 'xhigh' else '' }}>Xhigh</option>
-        <option value="max" {{ 'selected' if def_eff == 'max' else '' }}>Max</option>
+        {% for ev, el in (('off','Off'),('low','Low'),('medium','Medium'),('high','High'),('xhigh','Xhigh'),('max','Max')) %}
+        <option value="{{ ev }}" {{ 'selected' if def_eff == ev else '' }}>{{ el }}</option>
+        {% endfor %}
       </select>
     </label>
-
     <label class="field">
-      <span>Chính sách ràng buộc</span>
+      <span>{{ t('scan.policy') }}</span>
       <select class="select" name="policy">
-        <option value="auto">Auto (Constrained ngoài lab)</option>
-        <option value="constrained">Constrained (CR-06 + scope)</option>
-        <option value="unconstrained">Unconstrained (Lab)</option>
+        {% for p in ('auto', 'constrained', 'unconstrained', 'bypass') %}<option value="{{ p }}">{{ t('policy.' ~ p) }}</option>{% endfor %}
       </select>
     </label>
-
     <label class="field">
-      <span>Tối ưu ngữ cảnh</span>
+      <span>{{ t('context.label') }}</span>
       <select class="select" name="context_profile">
-        <option value="balanced" selected>Cân bằng (Balanced)</option>
-        <option value="aggressive">Nén tối đa (Aggressive)</option>
-        <option value="verbatim">Nguyên văn (Verbatim)</option>
+        <option value="balanced" selected>{{ t('context.balanced') }}</option>
+        <option value="aggressive">{{ t('context.aggressive') }}</option>
+        <option value="verbatim">{{ t('context.verbatim') }}</option>
       </select>
     </label>
-
     <label class="field">
-      <span>Số mẫu nonce</span>
+      <span>{{ t('scan.nonce_samples') }}</span>
       <input class="input mono" type="number" name="nonce_samples" value="1500" min="100" max="20000">
     </label>
-
     <label class="field">
-      <span>Mức test động</span>
+      <span>{{ t('scan.level') }}</span>
       <select class="select" name="level">
-        <option value="" {{ 'selected' if not level else '' }}>Mặc định ({{ 'Full' if prof and prof.is_lab else 'Active' }})</option>
-        {% for lv in ['passive', 'active', 'full'] %}
-          <option value="{{ lv }}" {{ 'selected' if level == lv else '' }}>{{ lv|capitalize }}</option>
-        {% endfor %}
+        <option value="" {{ 'selected' if not level else '' }}>{{ t('scan.level_default', lv=('Full' if prof and prof.is_lab else 'Active')) }}</option>
+        {% for lv in ['passive', 'active', 'full'] %}<option value="{{ lv }}" {{ 'selected' if level == lv else '' }}>{{ lv|capitalize }}</option>{% endfor %}
       </select>
     </label>
   </div>
 
   <label class="field">
-    <span>Yêu cầu &amp; phạm vi cho Agent (tùy chọn)</span>
-    <textarea class="input" name="task" rows="2" style="height:auto;padding:8px 10px" placeholder="VD: Chỉ kiểm tra src/auth và các endpoint /api/*; bỏ qua tests/... (để trống = toàn bộ target)"></textarea>
+    <span>{{ t('scan.task') }}</span>
+    <textarea class="input textarea" name="task" rows="2" placeholder="{{ t('scan.task_ph') }}"></textarea>
   </label>
 
-  <div style="display:flex;gap:18px;flex-wrap:wrap">
-    <label class="small" style="display:inline-flex;align-items:center;gap:7px;cursor:pointer">
-      <input type="checkbox" name="allow_state_change" value="true" {{ 'checked' if allow_state_change else '' }}>
-      Cho phép test đổi trạng thái (restart, rotation; chỉ staging/lab)
-    </label>
-    <label class="small" style="display:inline-flex;align-items:center;gap:7px;cursor:pointer">
-      <input type="checkbox" name="no_dynamic" value="true">
-      Bỏ kiểm thử động (chỉ tĩnh + bí mật + SBOM)
-    </label>
+  <div class="row-wrap">
+    <label class="check-row"><input type="checkbox" name="allow_state_change" value="true" {{ 'checked' if allow_state_change else '' }}> {{ t('scan.allow_state') }}</label>
+    <label class="check-row"><input type="checkbox" name="no_dynamic" value="true"> {{ t('scan.no_dynamic') }}</label>
   </div>
 
   <details class="small">
-    <summary style="cursor:pointer;font-weight:500">Chọn từng bài test động (mặc định: chạy toàn bộ phù hợp)</summary>
-    <div class="form-grid" style="margin-top:10px">
-      {% for t in tests %}
-      <label class="card" style="padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:4px">
-        <span style="display:flex;align-items:center;gap:6px">
-          <input type="checkbox" name="tests" value="{{ t.test_id }}">
-          <span class="mono">{{ t.test_id }}</span>
-          {% if t.state_changing %}<span class="pill pill-warn">State</span>{% endif %}
-        </span>
-        <span class="muted small">{{ t.title }}</span>
+    <summary>{{ t('scan.pick_tests') }}</summary>
+    <div class="form-grid mt">
+      {% for tt in tests %}
+      <label class="card test-pick">
+        <span class="row-gap"><input type="checkbox" name="tests" value="{{ tt.test_id }}"><span class="mono">{{ tt.test_id }}</span>{% if tt.state_changing %}<span class="pill pill-warn">State</span>{% endif %}</span>
+        <span class="muted small">{{ tt.title }}</span>
       </label>
       {% endfor %}
     </div>
@@ -142,55 +111,43 @@
 
   {% if prof and plan %}
   <details class="small" open>
-    <summary style="cursor:pointer;font-weight:500">
-      Xem trước kế hoạch (mức {{ eff_level }}, ~{{ est }} request tới <span class="mono">{{ prof.service.base_url }}</span>; chưa gửi gói tin nào)
+    <summary>{{ t('scan.plan_summary', level=eff_level, est=est) }} <span class="mono">{{ prof.service.base_url }}</span>
       · <a href="/scan?target={{ selected }}&level=passive">Passive</a>
       · <a href="/scan?target={{ selected }}&level=active">Active</a>
       · <a href="/scan?target={{ selected }}&level=full&allow_state_change=true">Full + State</a>
     </summary>
-    <div class="table-wrap" style="margin-top:10px">
+    <div class="table-wrap mt">
       <table>
-        <thead><tr><th>Test ID</th><th>Mức</th><th>Hành động</th><th>~Req</th><th>Lý do</th></tr></thead>
+        <thead><tr><th>Test ID</th><th>{{ t('scan.col_level') }}</th><th>{{ t('scan.col_action') }}</th><th>~Req</th><th>{{ t('scan.col_reason') }}</th></tr></thead>
         <tbody>
           {% for x in plan %}
-          <tr>
-            <td class="mono">{{ x.test_id }}</td>
-            <td>{{ x.level }}{% if x.state_changing %} (State){% endif %}</td>
-            <td class="st-{{ 'PASS' if x.action == 'RUN' else 'SKIP' }}">{{ x.action }}</td>
-            <td class="mono">{{ x.est_requests }}</td>
-            <td class="muted">{{ x.reason or '' }}</td>
-          </tr>
+          <tr><td class="mono">{{ x.test_id }}</td><td>{{ x.level }}{% if x.state_changing %} (State){% endif %}</td><td class="st-{{ 'PASS' if x.action == 'RUN' else 'SKIP' }}">{{ x.action }}</td><td class="mono">{{ x.est_requests }}</td><td class="muted">{{ x.reason or '' }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-    {% if prof.engagement %}
-      <p class="muted small" style="margin-top:8px">Engagement: {{ prof.engagement.authorization_ref or '-' }} · scope hosts: <span class="mono">{{ prof.engagement.scope_hosts | join(', ') }}</span></p>
-    {% endif %}
+    {% if prof.engagement %}<p class="muted small mt">Engagement: {{ prof.engagement.authorization_ref or '-' }} · scope hosts: <span class="mono">{{ prof.engagement.scope_hosts | join(', ') }}</span></p>{% endif %}
   </details>
   {% endif %}
 
-  <div style="display:flex;align-items:center;gap:10px">
-    <button class="btn btn-primary" type="submit">Bắt đầu quét</button>
-    <a href="/" class="btn">Quay lại Studio</a>
+  <div class="row-gap">
+    <button class="btn btn-primary" type="submit">{{ t('scan.start') }}</button>
+    <a href="/" class="btn">{{ t('scan.back') }}</a>
   </div>
 </form>
 
-<h2 class="section-title">Danh sách mục tiêu ({{ targets|length }})</h2>
+<h2 class="section-title">{{ t('scan.targets_list', n=targets|length) }}</h2>
 <div class="table-wrap">
   <table>
-    <thead><tr><th>Target ID</th><th>Loại</th><th>Môi trường</th><th>Authorized</th><th>Thao tác</th></tr></thead>
+    <thead><tr><th>Target ID</th><th>{{ t('scan.col_kind') }}</th><th>{{ t('scan.col_env') }}</th><th>Authorized</th><th></th></tr></thead>
     <tbody>
-      {% for t in targets %}
+      {% for tg in targets %}
       <tr>
-        <td class="mono"><a href="/targets/{{ t.id }}">{{ t.id }}</a></td>
-        <td>{{ t.kind }}</td>
-        <td><span class="pill">{{ t.environment }}</span></td>
-        <td>{{ 'Có' if t.authorized else 'Không' }}</td>
-        <td style="display:flex;gap:6px">
-          <a class="btn btn-sm" href="/?target={{ t.id }}">Mở Studio</a>
-          <a class="btn btn-sm" href="/scan?target={{ t.id }}">Cấu hình</a>
-        </td>
+        <td class="mono"><a href="/targets/{{ tg.id }}">{{ tg.id }}</a></td>
+        <td>{{ tg.kind }}</td>
+        <td><span class="pill">{{ tg.environment }}</span></td>
+        <td>{{ t('common.yes') if tg.authorized else t('common.no') }}</td>
+        <td class="row-gap"><a class="btn btn-sm" href="/?target={{ tg.id }}">{{ t('scan.open_studio') }}</a><a class="btn btn-sm" href="/scan?target={{ tg.id }}">{{ t('scan.configure') }}</a></td>
       </tr>
       {% endfor %}
     </tbody>

@@ -18,10 +18,19 @@ ground_truth: lab/deepfixture/ground_truth.yaml
 service:
   base_url: http://127.0.0.1:8093
   verify_tls: false
-  rate_limit_rps: 10
+  rate_limit_rps: 1000
   max_concurrency: 8
   retry_429: 0
   health_path: /healthz
+  cleanup_paths: [/api/fixture/reset]
+  business_logic:
+    - id: quota-once
+      identity_id: alice
+      concurrency: 8
+      expected_max_successes: 1
+      request: {method: POST, path: /api/quota/consume}
+      reset_identity_id: admin
+      reset: {method: POST, path: /api/fixture/reset}
   auth:
     type: login
     login:
@@ -29,7 +38,7 @@ service:
       path: /api/login
       body: {username: "${DEEPFIXTURE_A_USER}", password: "${DEEPFIXTURE_A_PASS}"}
       token: {from: json, path: access_token}
-      use_as: {header: Authorization, format: "Bearer {token}"}
+      use_as: {header: null, cookie: session}
   identities:
     - id: alice
       role: user
@@ -40,7 +49,7 @@ service:
           path: /api/login
           body: {username: "${DEEPFIXTURE_A_USER}", password: "${DEEPFIXTURE_A_PASS}"}
           token: {from: json, path: access_token}
-          use_as: {header: Authorization, format: "Bearer {token}"}
+          use_as: {header: null, cookie: session}
     - id: bob
       role: user
       auth:
@@ -50,7 +59,7 @@ service:
           path: /api/login
           body: {username: "${DEEPFIXTURE_B_USER}", password: "${DEEPFIXTURE_B_PASS}"}
           token: {from: json, path: access_token}
-          use_as: {header: Authorization, format: "Bearer {token}"}
+          use_as: {header: null, cookie: session}
     - id: admin
       role: admin
       auth:
@@ -60,7 +69,7 @@ service:
           path: /api/login
           body: {username: "${DEEPFIXTURE_ADMIN_USER}", password: "${DEEPFIXTURE_ADMIN_PASS}"}
           token: {from: json, path: access_token}
-          use_as: {header: Authorization, format: "Bearer {token}"}
+          use_as: {header: null, cookie: session}
   crypto_api:
     encrypt:
       method: POST
@@ -77,9 +86,17 @@ service:
     nonce_len: 12
   jwt:
     protected: {method: GET, path: /api/me, auth: false}
+    admin_check: {method: GET, path: /api/admin/whoami, auth: false}
+    test_identity_id: bob
     token_in: {header: Authorization, format: "Bearer {token}"}
     valid_if_status: [200]
+    weak_hs_secret_env: DEEPFIXTURE_JWT_SECRET
+  cors_probe:
+    request: {method: GET, path: /api/me}
+    identity_id: alice
+    untrusted_origin: https://attacker.invalid
   dpop:
+    identity_id: alice
     protected: {method: GET, path: /api/dpop/resource, auth: false}
     token_url: /oauth/token
     client_id_env: DEEPFIXTURE_CLIENT_ID

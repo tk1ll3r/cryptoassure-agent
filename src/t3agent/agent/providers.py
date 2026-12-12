@@ -39,88 +39,249 @@ class ProviderKind:
     needs: tuple[str, ...] = ()
     default_model: str = cat.DEFAULT_MODEL
     cli_binary: str = ""
+    category: str = "direct_api"  # account_cli | direct_api | local | cloud
+    badge: str = ""
+    description: str = ""
+    login_cmd: str = ""
+    default_env: str = ""
+    default_base_url: str = ""
 
 
 PROVIDERS: dict[str, ProviderKind] = {p.id: p for p in [
-    # ---- Track A: Official Account-Login CLI Bridges (zero API key)
+    # ---- Track A: Official Account-Login CLI Bridges (zero API key; sandboxed stdio MCP)
     ProviderKind(
-        "claude-account", "Claude Account (official `claude` CLI)", ("binary", "model"),
+        "claude-account", "Claude Account", ("binary", "model"),
         "claude auth login   (Claude Pro/Max/Team account)",
         transport="cli_account", default_model="sonnet", cli_binary="claude",
+        category="account_cli", badge="Anthropic CLI",
+        description="Official Claude Code CLI via stdio MCP (Claude Pro / Max / Team).",
+        login_cmd="claude auth login",
     ),
     ProviderKind(
-        "gpt-account", "ChatGPT / GPT Account (official `codex` CLI)", ("binary", "model"),
+        "codex-account", "Codex Account", ("binary", "model"),
+        "codex login   (ChatGPT Plus/Pro/Team account via Codex CLI)",
+        transport="cli_account", default_model="auto", cli_binary="codex",
+        category="account_cli", badge="OpenAI Codex CLI",
+        description="Official OpenAI Codex CLI with read-only sandbox & stdio MCP.",
+        login_cmd="codex login",
+    ),
+    ProviderKind(
+        "gpt-account", "ChatGPT / GPT Account", ("binary", "model"),
         "codex login   (ChatGPT Plus/Pro/Team account)",
         transport="cli_account", default_model="auto", cli_binary="codex",
+        category="account_cli", badge="Codex CLI",
+        description="ChatGPT Plus/Pro/Team subscription bridged via official Codex CLI.",
+        login_cmd="codex login",
     ),
     ProviderKind(
-        "gemini-account", "Google Gemini Account (official `gemini` CLI)", ("binary", "model"),
+        "antigravity-account", "Antigravity Account", ("binary", "model"),
+        "agy   (sign in with Google Antigravity account)",
+        transport="cli_account", default_model="gemini-4-neon-high", cli_binary="agy",
+        category="account_cli", badge="Google AGY CLI",
+        description="Google Antigravity CLI (`agy`) supporting Gemini 4 & Claude via stdio MCP.",
+        login_cmd="agy",
+    ),
+    ProviderKind(
+        "cline-account", "Cline Account", ("binary", "model"),
+        "npm i -g cline && cline auth   (Cline account / BYOK profile)",
+        transport="cli_account", default_model="auto", cli_binary="cline",
+        category="account_cli", badge="Cline CLI",
+        description="Official Cline headless CLI (`--json`) bridged via isolated MCP settings.",
+        login_cmd="cline auth",
+    ),
+    ProviderKind(
+        "gemini-account", "Google Gemini Account", ("binary", "model"),
         "npm i -g @google/gemini-cli && gemini   (sign in with Google Account)",
         transport="cli_account", default_model="gemini-2.5-pro", cli_binary="gemini",
+        category="account_cli", badge="Gemini CLI",
+        description="Official Google Gemini CLI with Google OAuth & MCP policy isolation.",
+        login_cmd="gemini",
+    ),
+    ProviderKind(
+        "opencode-account", "OpenCode Account", ("binary", "model"),
+        "opencode auth login   (Claude / Copilot / OpenAI / local via OpenCode)",
+        transport="cli_account", default_model="auto", cli_binary="opencode",
+        category="account_cli", badge="OpenCode CLI",
+        description="OpenCode CLI headless runner (`opencode run --format json`) with local MCP.",
+        login_cmd="opencode auth login",
+    ),
+    ProviderKind(
+        "cursor-account", "Cursor Agent Account", ("binary", "model"),
+        "cursor-agent login   (Cursor Pro/Business account)",
+        transport="cli_account", default_model="auto", cli_binary="cursor-agent",
+        category="account_cli", badge="Cursor CLI",
+        description="Cursor headless CLI (`cursor-agent -p --output-format stream-json`) via MCP.",
+        login_cmd="cursor-agent login",
+    ),
+    ProviderKind(
+        "copilot-account", "GitHub Copilot Account", ("binary", "model"),
+        "gh auth login && copilot   (GitHub Copilot subscription)",
+        transport="cli_account", default_model="auto", cli_binary="copilot",
+        category="account_cli", badge="GitHub Copilot CLI",
+        description="GitHub Copilot CLI account session bridged to CryptoAssure MCP tools.",
+        login_cmd="gh auth login",
     ),
 
-    # ---- Track B1: OpenAI-Compatible & DeepSeek SSE Backends (pure httpx, zero extra SDK)
+    # ---- Track B1: Direct API & Multi-Model Gateways (pure httpx SSE, zero extra SDK)
     ProviderKind(
-        "deepseek", "DeepSeek API (Thinking + reasoning_content)", ("api_key_env", "base_url", "thinking_mode", "model"),
+        "deepseek", "DeepSeek API", ("api_key_env", "base_url", "thinking_mode", "model"),
         "export DEEPSEEK_API_KEY=... in your own terminal",
         transport="openai_compat", models_api=True, default_model="deepseek-reasoner",
+        category="direct_api", badge="Thinking SSE",
+        description="DeepSeek R1/V3 with native `reasoning_content` tool-loop preservation.",
+        login_cmd="export DEEPSEEK_API_KEY=sk-...", default_env="DEEPSEEK_API_KEY",
+        default_base_url="https://api.deepseek.com/v1",
     ),
     ProviderKind(
-        "openai", "OpenAI API (GPT-5 / GPT-4.1 / o4-mini)", ("api_key_env", "base_url", "model"),
+        "openai", "OpenAI API", ("api_key_env", "base_url", "model"),
         "export OPENAI_API_KEY=... in your own terminal",
         transport="openai_compat", models_api=True, default_model="gpt-5",
+        category="direct_api", badge="OpenAI SSE",
+        description="Direct OpenAI API (GPT-5, GPT-4.1, o4-mini) with reasoning effort.",
+        login_cmd="export OPENAI_API_KEY=sk-...", default_env="OPENAI_API_KEY",
+        default_base_url="https://api.openai.com/v1",
     ),
     ProviderKind(
-        "gemini", "Google Gemini API (OpenAI-compat endpoint)", ("api_key_env", "base_url", "model"),
+        "gemini", "Google Gemini API", ("api_key_env", "base_url", "model"),
         "export GEMINI_API_KEY=... in your own terminal",
         transport="openai_compat", models_api=True, default_model="gemini-2.5-pro",
+        category="direct_api", badge="Google AI Studio",
+        description="Google Gemini OpenAI-compatible SSE endpoint (1M context window).",
+        login_cmd="export GEMINI_API_KEY=...", default_env="GEMINI_API_KEY",
+        default_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
     ),
     ProviderKind(
-        "openrouter", "OpenRouter (multi-model gateway)", ("api_key_env", "base_url", "model"),
+        "openrouter", "OpenRouter", ("api_key_env", "base_url", "model"),
         "export OPENROUTER_API_KEY=... in your own terminal",
         transport="openai_compat", models_api=True, default_model="deepseek/deepseek-r1",
+        category="direct_api", badge="Multi-Model",
+        description="Unified gateway across Anthropic, OpenAI, DeepSeek, Gemini & open weights.",
+        login_cmd="export OPENROUTER_API_KEY=sk-or-...", default_env="OPENROUTER_API_KEY",
+        default_base_url="https://openrouter.ai/api/v1",
     ),
     ProviderKind(
-        "ollama", "Ollama Local LLM (air-gapped, zero data leaves host)", ("base_url", "model"),
-        "ollama serve && ollama pull qwen3-coder:30b",
-        transport="openai_compat", models_api=True, default_model="qwen3-coder:30b",
+        "groq", "Groq Cloud", ("api_key_env", "base_url", "model"),
+        "export GROQ_API_KEY=... in your own terminal",
+        transport="openai_compat", models_api=True, default_model="llama-3.3-70b-versatile",
+        category="direct_api", badge="LPU Fast",
+        description="Ultra-low-latency inference for Llama 3.3 & DeepSeek R1 Distill.",
+        login_cmd="export GROQ_API_KEY=gsk_...", default_env="GROQ_API_KEY",
+        default_base_url="https://api.groq.com/openai/v1",
     ),
     ProviderKind(
-        "openai-compat", "Custom OpenAI-Compatible Gateway (vLLM / LiteLLM / LM Studio)", ("base_url", "api_key_env", "thinking_mode", "model"),
-        "set --base-url and optional --api-key-env",
-        transport="openai_compat", models_api=True, default_model="deepseek-reasoner",
+        "xai", "xAI (Grok)", ("api_key_env", "base_url", "model"),
+        "export XAI_API_KEY=... in your own terminal",
+        transport="openai_compat", models_api=True, default_model="grok-3",
+        category="direct_api", badge="Grok API",
+        description="xAI Grok 3 & Grok 3 Mini with reasoning effort support.",
+        login_cmd="export XAI_API_KEY=xai-...", default_env="XAI_API_KEY",
+        default_base_url="https://api.x.ai/v1",
+    ),
+    ProviderKind(
+        "mistral", "Mistral AI", ("api_key_env", "base_url", "model"),
+        "export MISTRAL_API_KEY=... in your own terminal",
+        transport="openai_compat", models_api=True, default_model="mistral-large-latest",
+        category="direct_api", badge="Mistral API",
+        description="Mistral Large & Codestral models via OpenAI-compatible SSE.",
+        login_cmd="export MISTRAL_API_KEY=...", default_env="MISTRAL_API_KEY",
+        default_base_url="https://api.mistral.ai/v1",
+    ),
+    ProviderKind(
+        "together", "Together AI", ("api_key_env", "base_url", "model"),
+        "export TOGETHER_API_KEY=... in your own terminal",
+        transport="openai_compat", models_api=True, default_model="deepseek-ai/DeepSeek-R1",
+        category="direct_api", badge="Open Weights",
+        description="Hosted DeepSeek-R1, Qwen2.5-Coder and open-weight models.",
+        login_cmd="export TOGETHER_API_KEY=...", default_env="TOGETHER_API_KEY",
+        default_base_url="https://api.together.xyz/v1",
     ),
 
-    # ---- Track B2: Anthropic SDK Platforms
+    # ---- Track B2: Local & Self-Hosted Gateways
     ProviderKind(
-        "anthropic", "Claude API (Claude Console account)", ("profile", "api_key_env", "model"),
-        "ant auth login   (or: export ANTHROPIC_API_KEY=... in your own terminal)",
-        transport="anthropic", models_api=True, server_fallback=True,
+        "ollama", "Ollama Local", ("base_url", "model"),
+        "ollama serve && ollama pull qwen3-coder:30b",
+        transport="openai_compat", models_api=True, default_model="qwen3-coder:30b",
+        category="local", badge="Air-Gapped",
+        description="Local Ollama runtime — zero source code leaves your machine.",
+        login_cmd="ollama serve && ollama pull qwen3-coder:30b",
+        default_base_url="http://127.0.0.1:11434/v1",
     ),
     ProviderKind(
-        "aws", "Claude Platform on AWS (AWS IAM / Marketplace billing)", ("region", "workspace_id", "aws_profile", "model"),
+        "lmstudio", "LM Studio Local", ("base_url", "model"),
+        "Start LM Studio local server on http://127.0.0.1:1234/v1",
+        transport="openai_compat", models_api=True, default_model="qwen3-coder:30b",
+        category="local", badge="Local GUI",
+        description="LM Studio local OpenAI-compatible inference server (no API key).",
+        login_cmd="lms server start --port 1234",
+        default_base_url="http://127.0.0.1:1234/v1",
+    ),
+    ProviderKind(
+        "litellm", "LiteLLM Proxy", ("base_url", "api_key_env", "model"),
+        "litellm --port 4000   (set optional LITELLM_API_KEY)",
+        transport="openai_compat", models_api=True, default_model="deepseek-reasoner",
+        category="local", badge="Proxy Gateway",
+        description="Self-hosted LiteLLM proxy routing 100+ enterprise & local models.",
+        login_cmd="export LITELLM_API_KEY=...", default_env="LITELLM_API_KEY",
+        default_base_url="http://127.0.0.1:4000/v1",
+    ),
+    ProviderKind(
+        "openai-compat", "Custom OpenAI-Compatible", ("base_url", "api_key_env", "thinking_mode", "model"),
+        "set --base-url and optional --api-key-env",
+        transport="openai_compat", models_api=True, default_model="deepseek-reasoner",
+        category="local", badge="vLLM / Custom",
+        description="Any OpenAI-compatible server (vLLM, SGLang, llama.cpp, corporate proxy).",
+        login_cmd="export OPENAI_API_KEY=...", default_env="OPENAI_API_KEY",
+        default_base_url="http://127.0.0.1:8000/v1",
+    ),
+
+    # ---- Track B3: Anthropic SDK & Enterprise Cloud Platforms
+    ProviderKind(
+        "anthropic", "Anthropic Claude API", ("profile", "api_key_env", "model"),
+        "ant auth login   (or: export ANTHROPIC_API_KEY=... in your own terminal)",
+        transport="anthropic", models_api=True, server_fallback=True,
+        category="direct_api", badge="Anthropic SDK",
+        description="Direct Anthropic SDK with prompt caching & adaptive thinking.",
+        login_cmd="export ANTHROPIC_API_KEY=sk-ant-...", default_env="ANTHROPIC_API_KEY",
+    ),
+    ProviderKind(
+        "aws", "Claude on AWS", ("region", "workspace_id", "aws_profile", "model"),
         "aws sso login --profile <aws_profile>   (or AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY in your terminal)",
         transport="anthropic", models_api=True, extra="aws", needs=("boto3", "botocore"),
+        category="cloud", badge="AWS IAM",
+        description="Anthropic managed Claude Platform with AWS IAM / Marketplace billing.",
+        login_cmd="aws sso login --profile default",
     ),
     ProviderKind(
         "bedrock", "Amazon Bedrock", ("region", "aws_profile", "model"),
         "aws sso login --profile <aws_profile>   (model access must be enabled in the Bedrock console)",
         transport="anthropic", model_prefix="anthropic.", extra="bedrock", needs=("boto3", "botocore"),
+        category="cloud", badge="AWS Bedrock",
+        description="Claude models running inside your Amazon Bedrock region.",
+        login_cmd="aws sso login --profile default",
     ),
     ProviderKind(
         "vertex", "Google Cloud Vertex AI", ("project", "region", "model"),
         "gcloud auth application-default login   (Claude enabled in Vertex Model Garden)",
         transport="anthropic", extra="vertex", needs=("google.auth",),
+        category="cloud", badge="GCP Vertex",
+        description="Claude via Google Cloud Vertex AI Model Garden (ADC auth).",
+        login_cmd="gcloud auth application-default login",
     ),
     ProviderKind(
-        "google-cloud", "Claude Models on Google Cloud (Anthropic managed)", ("project", "location", "workspace_id", "model"),
+        "google-cloud", "Claude on Google Cloud", ("project", "location", "workspace_id", "model"),
         "gcloud auth application-default login",
         transport="anthropic", models_api=True, server_fallback=True, extra="google-cloud", needs=("google.auth",),
+        category="cloud", badge="GCP Managed",
+        description="Anthropic-managed Claude workspace billed through Google Cloud.",
+        login_cmd="gcloud auth application-default login",
     ),
     ProviderKind(
         "foundry", "Microsoft Foundry", ("resource", "api_key_env", "model"),
         "export ANTHROPIC_FOUNDRY_API_KEY=... in your own terminal (or the variable named by api_key_env)",
         transport="anthropic",
+        category="cloud", badge="Azure Foundry",
+        description="Claude deployed through Microsoft Azure AI Foundry.",
+        login_cmd="export ANTHROPIC_FOUNDRY_API_KEY=...", default_env="ANTHROPIC_FOUNDRY_API_KEY",
     ),
 ]}
 
@@ -215,7 +376,49 @@ def _cli_binary(conn: Connection) -> str | None:
     return shutil.which(wanted) if wanted else None
 
 
+_CLI_STATUS_TTL = 60.0
+_cli_status_cache: dict[tuple[str, str], tuple[float, tuple[bool, str]]] = {}
+
+
+def clear_cli_status_cache() -> None:
+    _cli_status_cache.clear()
+
+
+def delete_connection(name: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Delete a configured LLM connection from configs/llm.yaml (never deletes the last connection)."""
+    cfg = cfg if cfg is not None else load_config()
+    conns = cfg.get("connections") or {}
+    if name not in conns:
+        raise KeyError(f"no LLM connection named '{name}'")
+    if len(conns) <= 1:
+        raise ValueError("cannot remove the last remaining LLM connection")
+    del conns[name]
+    if (cfg.get("default") or {}).get("connection") == name:
+        first_name = next(iter(conns))
+        first_entry = conns[first_name] or {}
+        prov_id = first_entry.get("provider", "anthropic")
+        pk = PROVIDERS.get(prov_id)
+        cfg["default"]["connection"] = first_name
+        cfg["default"]["model"] = first_entry.get("model") or (pk.default_model if pk else cat.DEFAULT_MODEL)
+    save_config(cfg)
+    return cfg
+
+
 def _check_cli_account(conn: Connection) -> tuple[bool, str]:
+    """Cached for a minute: the status subcommands spawn a process (up to 8 s) and pages call this often."""
+    import time as _time
+
+    key = (conn.kind.id, str(_cli_binary(conn) or ""))
+    hit = _cli_status_cache.get(key)
+    now = _time.monotonic()
+    if hit and now - hit[0] < _CLI_STATUS_TTL:
+        return hit[1]
+    res = _check_cli_account_uncached(conn)
+    _cli_status_cache[key] = (now, res)
+    return res
+
+
+def _check_cli_account_uncached(conn: Connection) -> tuple[bool, str]:
     k = conn.kind
     bin_path = _cli_binary(conn)
     if not bin_path:
@@ -239,7 +442,7 @@ def _check_cli_account(conn: Connection) -> tuple[bool, str]:
         except Exception as e:
             return False, f"could not query claude auth status: {e}"
 
-    if k.id == "gpt-account":
+    if k.id in ("gpt-account", "codex-account"):
         try:
             r = subprocess.run([bin_path, "login", "status"], capture_output=True, text=True, timeout=8)
             out = (r.stdout or r.stderr or "").strip()
@@ -248,6 +451,31 @@ def _check_cli_account(conn: Connection) -> tuple[bool, str]:
             return False, f"codex CLI not signed in ({out or 'no session'}): run `codex login`"
         except Exception as e:
             return False, f"could not query codex login status: {e}"
+
+    if k.id == "antigravity-account":
+        try:
+            agy_dir = Path.home() / ".gemini" / "antigravity-cli"
+            if agy_dir.is_dir():
+                return True, f"antigravity CLI (`agy`) ready ({bin_path})"
+            r = subprocess.run([bin_path, "models"], capture_output=True, text=True, timeout=10)
+            if r.returncode == 0 and (r.stdout or "").strip():
+                n_models = sum(1 for ln in (r.stdout or "").splitlines() if "\t" in ln)
+                return True, f"antigravity CLI logged in ({n_models or 'available'} models)"
+            return False, "antigravity CLI installed but not signed in: run `agy` to authenticate"
+        except Exception as e:
+            return False, f"could not query agy status: {e}"
+
+    if k.id == "cline-account":
+        cline_dir = Path(os.environ.get("CLINE_DIR") or Path.home() / ".cline")
+        if (cline_dir / "data").is_dir() or (cline_dir / "config.json").exists():
+            return True, f"cline CLI configured ({bin_path})"
+        try:
+            r = subprocess.run([bin_path, "config", "--json"], capture_output=True, text=True, timeout=8)
+            if r.returncode == 0 and (r.stdout or "").strip().startswith("{"):
+                return True, f"cline CLI ready ({bin_path})"
+        except Exception:
+            pass
+        return False, "cline CLI installed but not configured: run `cline auth`"
 
     if k.id == "gemini-account":
         # Check existence of official Gemini CLI credential file or Google ADC (never read token values)
@@ -260,7 +488,73 @@ def _check_cli_account(conn: Connection) -> tuple[bool, str]:
         if adc.exists():
             return True, f"gemini CLI via Google ADC ({bin_path})"
         return False, "gemini CLI installed but not signed in: run `gemini` once to sign in with Google Account"
+
+    if k.id == "opencode-account":
+        try:
+            r = subprocess.run([bin_path, "auth", "list"], capture_output=True, text=True, timeout=8)
+            out = (r.stdout or "").strip()
+            lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+            if r.returncode == 0 and lines:
+                return True, f"opencode CLI logged in ({len(lines)} provider credential(s))"
+            return False, "opencode CLI installed but no auth stored: run `opencode auth login`"
+        except Exception as e:
+            return False, f"could not query opencode auth list: {e}"
+
+    if k.id == "cursor-account":
+        if (Path.home() / ".cursor").is_dir() or os.environ.get("CURSOR_API_KEY"):
+            return True, f"cursor-agent CLI ready ({bin_path})"
+        return False, "cursor-agent CLI installed but not signed in: run `cursor-agent login`"
+
+    if k.id == "copilot-account":
+        gh = shutil.which("gh")
+        if gh:
+            try:
+                r = subprocess.run([gh, "auth", "status"], capture_output=True, text=True, timeout=8)
+                if r.returncode == 0:
+                    return True, f"GitHub Copilot CLI ready via gh auth ({bin_path})"
+            except Exception:
+                pass
+        if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+            return True, f"GitHub Copilot CLI via env token ({bin_path})"
+        return False, "copilot CLI installed but GitHub auth missing: run `gh auth login`"
+
     return False, "unknown cli account provider"
+
+
+def detect_provider_readiness(provider_id: str, *, refresh: bool = False) -> dict[str, Any]:
+    """Quick local readiness probe for the Studio Provider Catalog (zero LLM tokens, never reads secrets)."""
+    if provider_id not in PROVIDERS:
+        raise ValueError(f"unknown provider '{provider_id}'")
+    if refresh:
+        clear_cli_status_cache()
+    pk = PROVIDERS[provider_id]
+    conn = Connection(provider_id, provider_id, {})
+    ok, detail = credential_status(conn)
+    if pk.transport == "cli_account":
+        bin_path = _cli_binary(conn)
+        if not bin_path:
+            state = "not_installed"
+        elif ok:
+            state = "ready"
+        else:
+            state = "needs_login"
+        return {"provider": provider_id, "state": state, "ok": ok, "installed": bool(bin_path), "binary": bin_path or "", "detail": detail}
+    if pk.category == "local" and not pk.default_env:
+        return {"provider": provider_id, "state": "ready", "ok": True, "installed": True, "binary": "", "detail": detail}
+    return {
+        "provider": provider_id,
+        "state": "ready" if ok else "missing_env",
+        "ok": ok,
+        "installed": True,
+        "binary": "",
+        "detail": detail,
+    }
+
+
+def detect_all_providers(*, refresh: bool = False) -> dict[str, dict[str, Any]]:
+    if refresh:
+        clear_cli_status_cache()
+    return {pid: detect_provider_readiness(pid, refresh=False) for pid in PROVIDERS}
 
 
 def credential_status(conn: Connection) -> tuple[bool, str]:
@@ -280,6 +574,8 @@ def credential_status(conn: Connection) -> tuple[bool, str]:
         base = resolve_base_url(conn)
         if k.id == "ollama":
             return True, f"local Ollama endpoint ({base})"
+        if k.id == "lmstudio":
+            return True, f"local LM Studio endpoint ({base})"
         var = conn.get("api_key_env")
         if var is None:
             var = DEFAULT_API_KEY_ENVS.get(k.id, "")
@@ -376,12 +672,24 @@ def build_client(conn: Connection, *, fallback_middleware: list[dict[str, Any]] 
 def _family_for_provider(provider: str) -> set[str]:
     return {
         "claude-account": {"anthropic"},
+        "codex-account": {"openai"},
         "gpt-account": {"openai"},
+        "antigravity-account": {"antigravity"},
+        "cline-account": {"cline", "anthropic", "deepseek"},
         "gemini-account": {"gemini"},
+        "opencode-account": {"opencode", "anthropic", "openai"},
+        "cursor-account": {"cursor", "anthropic", "openai"},
+        "copilot-account": {"copilot", "anthropic", "openai"},
         "deepseek": {"deepseek"},
         "openai": {"openai"},
         "gemini": {"gemini"},
+        "groq": {"groq"},
+        "xai": {"xai"},
+        "mistral": {"mistral"},
+        "together": {"together"},
         "ollama": {"local"},
+        "lmstudio": {"local"},
+        "litellm": {"deepseek", "openai", "anthropic", "gemini", "local"},
         "openrouter": {"anthropic", "openai", "gemini", "deepseek"},
         "openai-compat": {"deepseek", "openai", "gemini", "local"},
     }.get(provider, {"anthropic"})

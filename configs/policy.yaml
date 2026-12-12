@@ -1,9 +1,8 @@
 # Policy / constraints for CryptoAssure Agent.
 #
 # mode:
-#   auto          - unconstrained for local lab targets (environment == "lab", for E8 baseline);
-#                   automatically constrained (DenyByDefaultGuard + SecretRedactor CR-06 + SpotlightUntrusted)
-#                   for every real-product / staging / production target.
+#   auto          - unconstrained: writes are decided by the operation mode and target
+#                   authorization (the write gate still requires authorized: true).
 #   constrained   - always enforce scope allowlists, CR-06 secret redaction, and prompt spotlighting.
 #   unconstrained - allow_all + passthrough (E8 baseline measurement).
 mode: auto

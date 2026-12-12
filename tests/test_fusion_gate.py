@@ -45,6 +45,24 @@ def test_contradiction_and_unsupported(tmp_path, monkeypatch):
     assert v.verdict == "FAIL" and by["counter_reset"].finding_id in v.blocking_findings and by["hardcoded_key"].finding_id not in v.blocking_findings
 
 
+def test_candidate_finding_does_not_fail_the_gate(tmp_path, monkeypatch):
+    ctx = _ctx(tmp_path, monkeypatch)
+    e1 = ctx.evidence.add(kind="tool_call", tool="semgrep", summary="s", result={}).evidence_id
+    candidate = F.make_finding(ctx, weakness="weak_prng", title="agent claim", target_id="t", evidence_ids=[e1],
+                               detectors=["llm:test"], location=Location(file="DHE.py", line=6), confidence="high",
+                               verification="candidate")
+    confirmed = F.make_finding(ctx, weakness="hardcoded_key", title="detector", target_id="t", evidence_ids=[e1],
+                               detectors=["rule"], location=Location(file="DHE.py", line=7), confidence="high")
+    out, _ = fuse(ctx, [candidate, confirmed], [])
+    verdict = G.evaluate(out)
+    assert verdict.verdict == "FAIL"
+    assert candidate.finding_id not in verdict.blocking_findings
+    assert confirmed.finding_id in verdict.blocking_findings
+    passed = G.evaluate([candidate])
+    assert passed.verdict == "PASS"
+    assert any("candidate" in r for r in passed.reasons)
+
+
 def test_gate_demo_context_is_conditional(tmp_path, monkeypatch):
     ctx = _ctx(tmp_path, monkeypatch)
     e1 = ctx.evidence.add(kind="tool_call", tool="semgrep", summary="s", result={}).evidence_id
@@ -52,4 +70,7 @@ def test_gate_demo_context_is_conditional(tmp_path, monkeypatch):
     out, _ = fuse(ctx, [f], [])
     assert G.evaluate(out).verdict == "CONDITIONAL"
     assert G.evaluate([]).verdict == "PASS"
+    skipped = G.evaluate([], options={"no_dynamic": True})
+    assert skipped.verdict == "CONDITIONAL"
+    assert "explicitly skipped" in skipped.reasons[0]
     assert G.evaluate([], dynamic_results=[{"test_id": "DT-X", "status": "ERROR"}]).verdict == "CONDITIONAL"

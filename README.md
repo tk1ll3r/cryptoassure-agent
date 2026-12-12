@@ -1,20 +1,16 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/hero-light.png">
-  <img alt="CryptoAssure Agent" src="docs/hero-light.png" width="100%">
-</picture>
+<img alt="CryptoAssure — Agentic Cryptographic Assurance & Sandbox PoC Verification" src="docs/hero-banner.jpg" width="100%">
 
 <br/>
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-2F3138?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Pytest-71%20passed-3E7B58?style=flat-square)](#quick-start)
-[![Accounts](https://img.shields.io/badge/Accounts-Claude%20%C2%B7%20GPT%20%C2%B7%20Gemini-2F3138?style=flat-square)](#providers--account-login)
-[![Evidence](https://img.shields.io/badge/Evidence-SHA--256%20chain-526FE8?style=flat-square)](#architecture)
-[![Outputs](https://img.shields.io/badge/Outputs-SARIF%20%7C%20HTML%20%7C%20MD-2F3138?style=flat-square)](#quick-start)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0f172a?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Tests](https://img.shields.io/badge/Pytest-206%20passed-0f766e?style=flat-square)](#quick-start)
+[![Providers](https://img.shields.io/badge/Providers-26%20CLIs%20%26%20APIs-0284c7?style=flat-square)](#multi-provider-ecosystem)
+[![Sandbox](https://img.shields.io/badge/PoC%20Sandbox-Docker%20Isolated-4f46e5?style=flat-square)](#crypto-cve-benchmark)
+[![Evidence](https://img.shields.io/badge/Evidence-SHA--256%20Chain-0f766e?style=flat-square)](#architecture)
 
-[Studio](#cryptoassure-studio) · [Core Principles](#core-principles) · [Architecture](#architecture) · [Providers](#providers--account-login) · [Quick Start](#quick-start) · [Roadmap](#roadmap) · [Security](SECURITY.md)
+[Studio](#cryptoassure-studio) · [CVE Benchmark](#crypto-cve-benchmark) · [Architecture](#architecture) · [Providers](#multi-provider-ecosystem) · [Quick Start](#quick-start) · [Deep Discovery](docs/10-deep-discovery.md) · [Roadmap](docs/ROADMAP.md) · [Security](SECURITY.md)
 
 </div>
 
@@ -22,56 +18,62 @@
 
 ## CryptoAssure Studio
 
-A calm, zero-build local workbench (`./t3 web`) inspired by **DeepSeek** and **macOS** — featuring instant per-turn model switching (`⌘K`), **live local folder sync** to audit any directory on your machine without copying files, active context optimization (`balanced` / `aggressive` / `verbatim` + 1-click `<ASSESSMENT_CHECKPOINT>` compaction), live SSE streaming, and an inline **SHA-256 Evidence Inspector**.
+A zero-build local workbench (`./t3 web`) for cryptographic auditing and sandboxed exploit verification:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/studio-preview-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/studio-preview-light.png">
-  <img alt="CryptoAssure Studio — DeepSeek × macOS Workbench" src="docs/studio-preview-light.png" width="100%">
-</picture>
+- **Collapsible Workspace Tree**: group targets into custom folders, pin favorites, create local subfolders in-place, attach GitHub repos (`owner/repo@ref`) or local directories without copying, and resize the sidebar.
+- **2-Column Provider Setup Studio**: live auto-detection of **26 providers** (9 official Account CLIs + 17 Direct APIs / Local / Cloud), copyable login commands, suggested model chips, live ping, and zero saved secrets.
+- **Run & Benchmark Studio**: live SSE streaming, **Sandbox PoC Verified** cards with 1-click **Re-run PoC**, **Cross-Model Skeptic Verification**, signed **Audit Bundle (`.zip`)** export, and an interactive `/bench` CVE runner.
+
+<img alt="CryptoAssure Studio Workbench with Collapsible Folder Tree" src="docs/studio-workbench.png" width="100%">
 
 <details>
-<summary><b>Preview 3-pane Run Studio &amp; Local Machine Folder Sync</b></summary>
+<summary><b>Preview Provider Setup Studio &amp; Interactive CVE Benchmark Dashboard</b></summary>
 <br/>
-<img alt="3-Pane Run Studio with Findings, Context Meter & SHA-256 Verification" src="docs/studio-run-dark.png" width="100%">
+<img alt="2-Column Provider Catalog & Setup Studio (Claude, Codex, Antigravity, Cline, OpenCode)" src="docs/studio-providers.png" width="100%">
 <br/><br/>
-<img alt="Open and live-sync any local directory from your machine" src="docs/studio-folder-sync.png" width="100%">
+<img alt="Interactive Crypto-CVE Rediscovery Benchmark Studio" src="docs/studio-bench.png" width="100%">
 </details>
 
 ---
 
-## Core Principles
+## Crypto-CVE Benchmark
 
-| Pillar | What CryptoAssure Does |
-|---|---|
-| **Proof over heuristics** | Clones PRNG states (`MT19937`, `LCG`, `java.util.Random`, clock seeds) and recovers ECDSA keys ($d \cdot G = Q$) on nonce reuse instead of relying on static guesses. |
-| **DeepSeek-style harness** | Append-only `SessionLog`, Tier-1 `ToolResultPruner` (zero LLM cost, keeps `evidence_id` links), Tier-2 `PrefixCompactor` (preserves KV-cache), `DoomLoopDetector`, and `CoverageGateAdvisor`. |
-| **Official account-login CLIs** | Run directly with your existing **Claude Pro/Max**, **ChatGPT Plus/Pro**, or **Google Gemini** account via sandboxed stdio MCP (`--tools ""` / read-only) — zero raw API keys required. |
-| **Zero-trust CR-06 & SHA-256 gate** | Every tool call flows through `DenyByDefaultGuard` → fixed-schema `ToolRegistry` → `SecretRedactor (CR-06)` → hash-chained `EvidenceStore` → deterministic `PASS` / `CONDITIONAL` / `FAIL` gate. |
+Real upstream repositories checked out at vulnerable commits (no `.git`, zero CVE hints), scored against fix-diff line/function ground truth and **differential Docker PoC validation** (must exit `0` on `vuln` and non-zero on `fixed`). Includes **22 CVEs** across **Tiers 1–4** (Python, C/C++, JavaScript, Go).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bench-cve-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/bench-cve-light.svg">
+  <img alt="Crypto-CVE Rediscovery Benchmark Chart" src="docs/bench-cve-light.svg" width="100%">
+</picture>
+
+| Harness | Key Upgrades | Detected | CWE Accurate | Differential PoC Valid |
+|---|---|---:|---:|---:|
+| **`static`** | Deterministic Semgrep + Secrets pipeline only (22 CVEs) | 1 / 22 (4.5%) | 1 / 22 (4.5%) | 0 / 13 (0%) |
+| **`v0`** | Baseline agent (no hotspots, no sandbox PoC) | 9 / 14 (64.3%) | 8 / 14 (57.1%) | 0 / 9 (0%) |
+| **`v1`** | Prototype `crypto_hotspots` + `run_poc` sandbox (`codex-account`) | 4 / 12 (33.3%) | 4 / 12 (33.3%) | 2 / 7 (28.6%) |
+| **`v2`** | Diverse multi-lang `crypto_hotspots` + `read_symbol` + multi-lang Docker `run_poc` + `finding_kind` + C++ Semgrep fix | **7 / 8 (87.5%)** *(5/5 dev, 2/3 Tier 4)* | **7 / 8 (87.5%)** | **6 / 7 (85.7%)** *(Python/C/C++/Go)* |
 
 ---
 
 ## Architecture
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.png">
-  <img alt="CryptoAssure Agent Architecture" src="docs/architecture-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.svg">
+  <img alt="CryptoAssure v1 Unified MCP Harness & Deterministic Gate" src="docs/architecture-light.svg" width="100%">
 </picture>
 
 ---
 
-## Providers & Account-Login
+## Multi-Provider Ecosystem
 
-Switch between official account CLIs and direct API/local models at any time via CLI (`-c`) or immediately before any prompt in Studio (`⌘K`):
+Switch models before any prompt (`⌘K`) or via CLI (`-c`). Zero secrets are ever written to `configs/llm.yaml`:
 
-| Track | Connection | Transport | Auth / Setup |
-|---|---|---|---|
-| **Account CLI** | `claude-account` | Official `claude` CLI + Stdio MCP | `claude auth login` *(Claude Pro / Max / Team)* |
-| **Account CLI** | `gpt-account` | Official `codex` CLI + Stdio MCP | `codex login` *(ChatGPT Plus / Pro / Team)* |
-| **Account CLI** | `gemini-account` | Official `gemini` CLI + Stdio MCP | `npm i -g @google/gemini-cli && gemini` |
-| **Direct API** | `deepseek`, `openai`, `gemini`, `openrouter` | Pure `httpx` SSE *(DeepSeek `reasoning_content` preserved)* | Env var (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, ...) |
-| **Direct SDK / Local** | `anthropic`, `bedrock`, `vertex`, `ollama` | Anthropic SDK / Local OpenAI-Compat | Env var or local `ollama serve` |
+| Track | Providers | Transport & Auth |
+|---|---|---|
+| **Account CLIs** | `claude-account`, `codex-account`, `antigravity-account`, `cline-account`, `gemini-account`, `opencode-account`, `cursor-account`, `copilot-account`, `gpt-account` | Sandboxed stdio MCP (`--tools ""` / read-only) · delegates auth to official CLIs |
+| **Direct APIs** | `anthropic`, `openai`, `deepseek`, `gemini`, `openrouter`, `groq`, `xai`, `mistral`, `together` | Anthropic SDK / Pure `httpx` SSE · reads env-var names only |
+| **Local & Cloud** | `ollama`, `lmstudio`, `litellm`, `openai-compat`, `bedrock`, `vertex`, `foundry`, `aws`, `google-cloud` | Local OpenAI-compat endpoints & cloud IAM / ADC |
 
 ---
 
@@ -81,30 +83,18 @@ Switch between official account CLIs and direct API/local models at any time via
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,static]"
 
-# 1. Start the local crypto lab & verify connected accounts
-./t3 lab up
-./t3 llm check claude-account
+./t3 lab up                                 # start local crypto lab
+./t3 eval cve sandbox-build                 # build isolated Docker PoC sandbox (Python/C/C++/JS/Go)
+./t3 web --port 8765                        # launch CryptoAssure Studio (localhost-only)
 
-# 2. Launch CryptoAssure Studio (localhost-only)
-./t3 web --port 8765
-
-# 3. Or run directly from CLI with CR-06 guardrails & verify the SHA-256 ledger
-./t3 agent run -t productsim-flawed -c claude-account --policy constrained
+# Run an agent audit with CR-06 guardrails & verify the SHA-256 chain
+./t3 agent run -t productsim-flawed -c antigravity-account --policy constrained
 ./t3 runs verify <run_id>
+
+# Run the real-repo Crypto-CVE rediscovery benchmark
+./t3 eval cve fetch --cases all
+./t3 eval cve run --label v2 --cases dev -c antigravity-account --features hotspots,run_poc,verify_advisory,budget_hints
+./t3 eval cve validate-pocs --label v2 && ./t3 eval cve chart --labels static,v0,v1,v2 --out docs
 ```
 
-> **Auditing your own service?** Run `./t3 targets init my-product --source /path/to/repo --base-url https://staging.example` and preview the zero-request dry-run plan with `./t3 scan -t my-product --plan`.
-
----
-
-## Roadmap
-
-| Release | Focus |
-|---|---|
-| **`v0.1`** | Core 10-step verifier, RNG/ECDSA provers, DeepSeek-style harness, Account-Login MCP bridges, CryptoAssure Studio, SHA-256 `EvidenceStore`, SARIF 2.1.0 *(current)* |
-| **`v0.5`** | Closed-loop minimal patch + deterministic re-test, full `E1–E8` harness evaluation suite |
-| **`v1.0`** | GitHub Action PR Gate, multi-language SAST (Go/Java/Rust/TS), CycloneDX 1.6 CBOM, SLSA attestations |
-| **`v1.5`** | Cloud KMS/Vault connectors, passive eBPF runtime telemetry, streaming ATT&CK threat hunting |
-| **`v2.0`** | Post-quantum readiness (NIST FIPS 203–205), multi-agent verification swarm, compliance autopilot |
-
-Full visual diagrams & state machines → **[docs/ROADMAP.md](docs/ROADMAP.md)**
+Full docs: [Target Onboarding](docs/08-product-that.md) · [Agent Harness & LLMs](docs/09-agent-llm.md) · [Deep Discovery](docs/10-deep-discovery.md) · [Roadmap](docs/ROADMAP.md)

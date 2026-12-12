@@ -47,6 +47,7 @@ weaknesses:
   dpop_ath_missing:   {cwe: CWE-294, alt: [CWE-345], track: B, severity: medium, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof not bound to the access token (ath)"}
   dpop_htm_mismatch:  {cwe: CWE-863, alt: [CWE-345, CWE-347], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof accepted for another HTTP method"}
   dpop_htu_mismatch:  {cwe: CWE-863, alt: [CWE-345, CWE-347], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof accepted for another URI"}
+  dpop_cross_origin:  {cwe: CWE-863, alt: [CWE-345, CWE-347], track: B, severity: high, remediation: R-DPOP-001, req: [SR-04], name: "DPoP proof accepted for an unrelated origin"}
   dpop_iat_skew:      {cwe: CWE-613, alt: [CWE-345], track: B, severity: medium, remediation: R-DPOP-002, req: [SR-02, SR-04], name: "Stale DPoP proof accepted"}
   dpop_jti_missing:   {cwe: CWE-294, alt: [CWE-345], track: B, severity: medium, remediation: R-DPOP-002, req: [SR-04, SR-02], name: "DPoP proof without jti accepted"}
   dpop_alg_none:      {cwe: CWE-347, alt: [CWE-345], track: B, severity: critical, remediation: R-DPOP-001, req: [SR-04], name: "Unsigned DPoP proof accepted"}
@@ -59,3 +60,14 @@ weaknesses:
   cors_credentials:   {cwe: CWE-942, alt: [CWE-346], track: B, severity: high, remediation: R-AUTHZ-001, req: [SR-04], name: "Credentialed CORS trusts an untrusted origin"}
   race_condition:     {cwe: CWE-362, alt: [CWE-662], track: B, severity: high, remediation: R-AUTHZ-001, req: [SR-04], name: "Concurrent requests bypass a state or quota invariant"}
   dpop_nonce_reuse:   {cwe: CWE-294, alt: [CWE-323], track: B, severity: medium, remediation: R-DPOP-002, req: [SR-04, SR-02], name: "DPoP server nonce can be reused across proof challenges"}
+  # library-level verification / key-generation flaws (source audits of crypto libraries and wallets)
+  signature_verify_bypass: {cwe: CWE-347, alt: [CWE-345, CWE-20, CWE-1284], track: B, severity: critical, remediation: R-SIG-002, req: [SR-04], name: "Signature verification accepts invalid or malformed signatures"}
+  degenerate_signature_accepted: {cwe: CWE-347, alt: [CWE-345, CWE-20], track: B, severity: critical, remediation: R-SIG-002, req: [SR-04], name: "Degenerate signature accepted (r or s = 0, out of range, point at infinity)"}
+  jwt_key_confusion:  {cwe: CWE-327, alt: [CWE-347, CWE-345, CWE-843], track: B, severity: critical, remediation: R-JWT-003, req: [SR-04], name: "Public key usable as an HMAC secret (key/algorithm confusion)"}
+  token_substitution: {cwe: CWE-345, alt: [CWE-347, CWE-290, CWE-287], track: B, severity: high, remediation: R-JWT-003, req: [SR-04], name: "Token type or serialization substitution accepted"}
+  aead_tag_truncation: {cwe: CWE-354, alt: [CWE-20, CWE-347, CWE-1284], track: B, severity: high, remediation: R-ALG-007, req: [SR-04], name: "Authentication tag length not enforced (truncated tags accepted)"}
+  kdf_output_misuse:  {cwe: CWE-20, alt: [CWE-330, CWE-331, CWE-326], track: B, severity: high, remediation: R-KDF-001, req: [CR-01], name: "Key derivation returns short, empty or mis-sized key material"}
+  padding_check_bypass: {cwe: CWE-327, alt: [CWE-347, CWE-20, CWE-354], track: B, severity: high, remediation: R-ALG-005, req: [SR-04], name: "Padding / encoding check accepts malformed input"}
+  weak_keygen_entropy: {cwe: CWE-338, alt: [CWE-331, CWE-335, CWE-337, CWE-330], track: A, severity: critical, remediation: R-RNG-006, req: [SR-01, CR-01, CR-04], name: "Key or seed generated from a low-entropy / non-cryptographic PRNG"}
+  biased_nonce:       {cwe: CWE-338, alt: [CWE-330, CWE-323, CWE-1240], track: A, severity: critical, remediation: R-SIG-001, req: [SR-01, CR-01, CR-03], name: "Signature nonce generated with bias (lattice key recovery)"}
+  key_file_permissions: {cwe: CWE-732, alt: [CWE-362, CWE-276], track: B, severity: medium, remediation: R-KEY-004, req: [CR-05], name: "Private key file created with permissive mode or race"}

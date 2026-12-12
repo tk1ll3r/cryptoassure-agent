@@ -1,49 +1,37 @@
 {% extends "base.html" %}
-{% block title %}{{ t.id }}{% endblock %}
-
-{% block topbar_left %}
-  <span class="topbar-title mono">{{ t.id }}</span>
-  <span class="pill">{{ t.kind }}</span>
-  <span class="pill pill-info">{{ t.environment }}</span>
-{% endblock %}
+{% block title %}{{ tgt.id }}{% endblock %}
+{% block topbar_left %}<span class="topbar-title mono">{{ tgt.id }}</span><span class="pill">{{ tgt.kind }}</span><span class="pill">{{ tgt.environment }}</span>{% endblock %}
 
 {% block content %}
-<div class="hero-header" style="margin-bottom:18px">
+<div class="hero-header">
   <div>
-    <h1 class="mono">{{ t.id }}</h1>
-    <p>{{ t.description or 'Hồ sơ mục tiêu kiểm toán mật mã.' }} · authorized={{ t.authorized }}</p>
+    <h1 class="mono">{{ tgt.id }}</h1>
+    <p>{{ tgt.description or t('target.default_desc') }} · authorized={{ tgt.authorized }}</p>
   </div>
-  <div style="display:flex;gap:8px">
-    <a class="btn btn-primary btn-sm" href="/?target={{ t.id }}">Mở trong Studio</a>
-    <a class="btn btn-sm" href="/scan?target={{ t.id }}">Quét cấu hình</a>
+  <div class="row-gap">
+    <a class="btn btn-primary btn-sm" href="/?target={{ tgt.id }}">{{ t('scan.open_studio') }}</a>
+    <a class="btn btn-sm" href="/scan?target={{ tgt.id }}">{{ t('scan.configure') }}</a>
   </div>
 </div>
 
-<h2 class="section-title">Lịch sử phiên ({{ runs|length }})</h2>
+<h2 class="section-title">{{ t('target.history', n=runs|length) }}</h2>
 <div class="table-wrap">
   <table>
-    <thead><tr><th>Run ID</th><th>Chế độ</th><th>Trạng thái / Gate</th><th>Finding</th></tr></thead>
+    <thead><tr><th>Run ID</th><th>{{ t('scan.mode') }}</th><th>Gate</th><th>Findings</th></tr></thead>
     <tbody>
-      {% for r in runs %}
+      {% for rr in runs %}
       <tr>
-        <td class="mono small"><a href="/runs/{{ r.run_id }}">{{ r.run_id }}</a></td>
-        <td><span class="pill">{{ r.mode }}</span></td>
-        <td>
-          {% if r.gate %}
-            <span class="gate-badge gate-{{ r.gate }}">{{ r.gate }}</span>
-          {% else %}
-            <span class="pill">{{ r.status }}</span>
-          {% endif %}
-        </td>
-        <td class="mono">{{ r.n_findings }}</td>
+        <td class="mono small"><a href="/runs/{{ rr.run_id }}">{{ rr.run_id }}</a></td>
+        <td><span class="pill">{{ rr.mode }}</span></td>
+        <td>{% if rr.gate %}<span class="gate-badge gate-{{ rr.gate }}">{{ rr.gate|gate_label }}</span>{% else %}<span class="pill">{{ rr.status|gate_label }}</span>{% endif %}</td>
+        <td class="mono">{{ rr.n_findings }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="4" class="muted">Chưa có phiên kiểm toán nào cho mục tiêu này.</td></tr>
+      <tr><td colspan="4" class="muted">{{ t('target.no_runs') }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
-
-<h2 class="section-title">Hồ sơ Target Profile (JSON)</h2>
+<h2 class="section-title">Target profile (JSON)</h2>
 <pre>{{ raw|pretty }}</pre>
 {% endblock %}

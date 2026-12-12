@@ -30,3 +30,9 @@ remediations:
   R-TLS-002: {title: "Renew certificates from a trusted CA", fix: "Issue a short-lived certificate from the organisation CA with the right SAN; automate renewal.", retest: [DT-TLS-CERT]}
   R-TLS-003: {title: "Restrict TLS to 1.2+/AEAD/ECDHE", fix: "TLS 1.2 with ECDHE+AEAD suites only, prefer TLS 1.3.", retest: [DT-TLS-CERT]}
   R-DEP-001: {title: "Upgrade the vulnerable dependency", fix: "Upgrade to a fixed version (see CVE record), regenerate the SBOM and re-check applicability.", retest: []}
+  R-SIG-002: {title: "Reject out-of-range and degenerate signatures", fix: "Before verifying, require 1 <= r, s <= n-1 (and low-s where required), reject the point at infinity and public keys not on the curve; use a vetted library verify().", retest: []}
+  R-JWT-003: {title: "Bind each key to one algorithm and token type", fix: "Refuse PEM/SSH/X.509 public keys as HMAC secrets, pin allowed algorithms per key, and check the expected token type (JWS vs JWE) and serialization before trusting claims.", retest: [DT-JWT-ALG-CONFUSION]}
+  R-ALG-007: {title: "Enforce full-length authentication tags", fix: "Require the tag length the mode was configured with (>= 12 bytes for GCM; 16 by default) before calling finalize/verify.", retest: [DT-AEAD-TAMPER]}
+  R-KDF-001: {title: "Validate KDF output length and parameters", fix: "Check requested length bounds, loop until the full length is produced, and use a salt and adequate iteration/cost parameters.", retest: []}
+  R-RNG-006: {title: "Generate keys and seeds from the OS CSPRNG with full entropy", fix: "Draw all key/seed bytes from getrandom/os.urandom/RAND_bytes/crypto.getRandomValues; never seed mt19937/rand() from time or a 32-bit value.", retest: [DT-NONCE-PREDICT]}
+

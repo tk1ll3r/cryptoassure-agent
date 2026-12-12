@@ -1,89 +1,69 @@
 {% extends "base.html" %}
-{% block title %}Lab môi trường{% endblock %}
-
-{% block topbar_left %}
-  <span class="topbar-title">Lab môi trường &amp; Mutation</span>
-{% endblock %}
+{% block title %}{{ t('lab.title') }}{% endblock %}
+{% block topbar_left %}<span class="topbar-title">{{ t('lab.title') }}</span>{% endblock %}
 
 {% block content %}
-<div class="hero-header" style="margin-bottom:18px">
+<div class="hero-header">
   <div>
-    <h1>Dịch vụ Lab kiểm thử cục bộ</h1>
-    <p>Khởi chạy CryptoVault / ProductSim và cài đặt mutation lỗi mật mã để kiểm chứng Agent.</p>
+    <h1>{{ t('lab.heading') }}</h1>
+    <p>{{ t('lab.subtitle') }}</p>
   </div>
-  <div style="display:flex;gap:8px">
-    <form method="post" action="/lab/up"><button class="btn btn-primary btn-sm" type="submit">Bật tất cả</button></form>
-    <form method="post" action="/lab/down"><button class="btn btn-danger btn-sm" type="submit">Tắt tất cả</button></form>
+  <div class="row-gap">
+    <form method="post" action="/lab/up"><button class="btn btn-primary btn-sm" type="submit">{{ t('lab.up') }}</button></form>
+    <form method="post" action="/lab/down"><button class="btn btn-danger btn-sm" type="submit">{{ t('lab.down') }}</button></form>
   </div>
 </div>
 
 <div class="table-wrap">
   <table>
-    <thead><tr><th>Dịch vụ</th><th>Trạng thái</th><th>URL</th><th>Build</th><th>PID</th><th>Điều khiển</th></tr></thead>
+    <thead><tr><th>{{ t('lab.service') }}</th><th>{{ t('lab.status') }}</th><th>URL</th><th>Build</th><th>PID</th><th></th></tr></thead>
     <tbody>
       {% for s in lab %}
       <tr>
         <td><b>{{ s.service }}</b></td>
-        <td>
-          <span style="display:inline-flex;align-items:center;gap:7px">
-            <span class="dot {{ 'on' if s.healthy else ('warn' if s.running else 'off') }}"></span>
-            {{ 'healthy' if s.healthy else ('running' if s.running else 'stopped') }}
-          </span>
-        </td>
+        <td><span class="row-gap"><span class="dot {{ 'on' if s.healthy else ('warn' if s.running else 'off') }}"></span>{{ t('lab.healthy') if s.healthy else (t('lab.running') if s.running else t('lab.stopped')) }}</span></td>
         <td class="mono small">{{ s.url }}</td>
         <td class="small muted">{{ s.build or '-' }}</td>
         <td class="mono small muted">{{ s.pid or '-' }}</td>
-        <td>
-          <div style="display:flex;gap:5px;flex-wrap:wrap">
-            {% for a in ['start', 'restart', 'stop'] %}
-            <form method="post" action="/lab/{{ a }}">
-              <input type="hidden" name="service" value="{{ s.service }}">
-              <button class="btn btn-sm" type="submit">{{ a|capitalize }}</button>
-            </form>
-            {% endfor %}
-          </div>
-        </td>
+        <td><div class="row-wrap">
+          {% for a in ['start', 'restart', 'stop'] %}
+          <form method="post" action="/lab/{{ a }}"><input type="hidden" name="service" value="{{ s.service }}"><button class="btn btn-sm" type="submit">{{ t('lab.' ~ a) }}</button></form>
+          {% endfor %}
+        </div></td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="muted">Không tìm thấy dịch vụ lab nào.</td></tr>
+      <tr><td colspan="6" class="muted">{{ t('lab.none') }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 
-<h2 class="section-title">Mutation (lỗi mật mã cài sẵn)</h2>
-<div class="form-grid" style="margin-bottom:16px">
-  <form method="post" action="/lab/build-flawed" class="card" style="display:flex;flex-direction:column;gap:10px">
-    <label class="field">
-      <span>Bộ mutation cho <code>cryptovault-flawed</code></span>
-      <input class="input mono" name="mutations" value="{{ default|join(',') }}">
-    </label>
-    <div><button class="btn btn-primary btn-sm" type="submit">Build lại + restart</button></div>
+<h2 class="section-title">{{ t('lab.mutations') }}</h2>
+<div class="form-grid mb">
+  <form method="post" action="/lab/build-flawed" class="card form-card">
+    <label class="field"><span>{{ t('lab.flawed_set') }} <code>cryptovault-flawed</code></span><input class="input mono" name="mutations" value="{{ default|join(',') }}"></label>
+    <div><button class="btn btn-primary btn-sm" type="submit">{{ t('lab.rebuild') }}</button></div>
   </form>
-
-  <form method="post" action="/lab/build-variant" class="card" style="display:flex;flex-direction:column;gap:10px">
-    <label class="field">
-      <span>Build single-mutant trên cổng variant</span>
-      <select class="select mono" name="mutations">
-        {% for m in muts %}<option value="{{ m.id }}">{{ m.id }} — {{ m.label }}</option>{% endfor %}
-      </select>
+  <form method="post" action="/lab/build-variant" class="card form-card">
+    <label class="field"><span>{{ t('lab.variant') }}</span>
+      <select class="select mono" name="mutations">{% for mu in muts %}<option value="{{ mu.id }}">{{ mu.id }} — {{ mu.label }}</option>{% endfor %}</select>
     </label>
-    <div><button class="btn btn-sm" type="submit">Build + start variant</button></div>
+    <div><button class="btn btn-sm" type="submit">{{ t('lab.build_variant') }}</button></div>
   </form>
 </div>
 
 <div class="table-wrap">
   <table>
-    <thead><tr><th>ID</th><th>Nhãn</th><th>CWE</th><th>Mức</th><th>Mô tả</th><th>Detector kỳ vọng</th></tr></thead>
+    <thead><tr><th>ID</th><th>{{ t('lab.label') }}</th><th>CWE</th><th>{{ t('lab.severity') }}</th><th>{{ t('lab.desc') }}</th><th>{{ t('lab.expected') }}</th></tr></thead>
     <tbody>
-      {% for m in muts %}
+      {% for mu in muts %}
       <tr>
-        <td class="mono"><b>{{ m.id }}</b>{% if m.id in default %} <span class="pill pill-accent">mặc định</span>{% endif %}</td>
-        <td class="mono small">{{ m.label }}</td>
-        <td class="mono small">{{ m.cwe or '-' }}</td>
-        <td><span class="badge sev-{{ m.severity }}">{{ m.severity }}</span></td>
-        <td class="small">{{ m.title }}</td>
-        <td class="mono small muted">{{ (m.expected.get("static_rules", []) + m.expected.get("dynamic_tests", []) + m.expected.get("cves", []))|join(", ") }}</td>
+        <td class="mono"><b>{{ mu.id }}</b>{% if mu.id in default %} <span class="pill pill-accent">{{ t('lab.default') }}</span>{% endif %}</td>
+        <td class="mono small">{{ mu.label }}</td>
+        <td class="mono small">{{ mu.cwe or '-' }}</td>
+        <td><span class="badge sev-{{ mu.severity }}">{{ mu.severity }}</span></td>
+        <td class="small">{{ mu.title }}</td>
+        <td class="mono small muted">{{ (mu.expected.get("static_rules", []) + mu.expected.get("dynamic_tests", []) + mu.expected.get("cves", []))|join(", ") }}</td>
       </tr>
       {% endfor %}
     </tbody>

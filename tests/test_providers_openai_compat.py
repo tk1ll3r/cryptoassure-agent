@@ -80,7 +80,7 @@ def test_deepseek_sse_streaming_tool_calls_and_cache_usage(monkeypatch, tmp_path
     client = httpx.Client(transport=httpx.MockTransport(handler))
     conn = Connection("ds", "deepseek")
     llm = LLM(conn, "deepseek-reasoner", http_client=client)
-    ctx = run_agent("productsim-flawed", options={"no_report": True, "no_dynamic": True}, llm=llm)
+    ctx = run_agent("productsim-flawed", options={"no_report": True, "no_dynamic": True, "coverage_advisory": False}, llm=llm)
 
     assert len(captured_payloads) == 2
     assert captured_payloads[0]["thinking"] == {"type": "enabled"}

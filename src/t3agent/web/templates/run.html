@@ -1,301 +1,153 @@
 {% extends "base.html" %}
-{% block title %}{{ m.target_id }} · {{ m.run_id[-9:] }}{% endblock %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ session_title }} · {{ m.target_id }}{% endblock %}
 
 {% block topbar_left %}
-  <a href="/targets/{{ m.target_id }}" class="topbar-title">{{ m.target_id }}</a>
-  <span class="mono small muted" title="{{ m.run_id }}">…{{ m.run_id[-9:] }}</span>
-  <span class="pill">{{ m.mode }}</span>
-  {% if m.policy_mode %}
-    <span class="pill">{{ m.policy_mode }}</span>
-  {% endif %}
+  <div class="run-title">
+    <span class="run-title-text" title="{{ session_title }}">{{ session_title }}</span>
+    <span class="run-sub mono"><a href="/targets/{{ m.target_id }}">{{ m.target_id }}</a> · <span title="{{ m.run_id }}">{{ m.run_id[-9:] }}</span></span>
+  </div>
   {% if m.status == 'running' %}
-    <span class="gate-badge gate-RUN" id="topbar-status-badge"><span class="spinner" style="width:10px;height:10px;border-width:1.5px" aria-hidden="true"></span>Running</span>
+    <span class="gate-badge gate-RUN" id="topbar-status-badge"><span class="spinner xs" aria-hidden="true"></span>{{ t('status.running') }}</span>
   {% elif m.gate %}
     <span class="gate-badge gate-{{ m.gate.verdict }}" id="topbar-status-badge">{{ m.gate.verdict|gate_label }}</span>
   {% else %}
-    <span class="pill" id="topbar-status-badge">{{ m.status|gate_label }}</span>
+    <span class="gate-badge" id="topbar-status-badge">{{ t('status.' ~ m.status) }}</span>
   {% endif %}
 {% endblock %}
 
 {% block topbar_right %}
-  <span class="pill mono" id="topbar-context-pill" title="Lượng token ngữ cảnh &amp; tỷ lệ cache hit">
-    {% set u = (r.agent.usage if r.agent and r.agent.usage else m.usage) or {} %}
-    {% if u and (u.input_tokens or u.cache_read_input_tokens or u.output_tokens) %}
-      Ctx {{ (u.input_tokens|default(0) + u.cache_read_input_tokens|default(0) + u.cache_write_tokens|default(0) + u.output_tokens|default(0)) }} · Cache {{ ((u.cache_hit_ratio|default(0)) * 100)|round|int }}%
-    {% else %}
-      Ctx -
-    {% endif %}
-  </span>
-  <button type="button" class="btn btn-sm" id="verify-chain-btn" title="Xác minh chuỗi băm SHA-256 bằng chứng">
-    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-      <path d="M12 2l8 4v6c0 5-3.4 9-8 10-4.6-1-8-5-8-10V6l8-4z"/><polyline points="9 12 11 14 15 10"/>
-    </svg>
-    <span id="verify-chain-label">SHA-256</span>
-  </button>
-  {% if report %}
-    <a class="btn btn-sm" href="/reports/{{ m.run_id }}.html" target="_blank" rel="noopener">HTML</a>
-  {% endif %}
-  <a class="btn btn-sm" href="/api/runs/{{ m.run_id }}/sarif">SARIF</a>
-  <button type="button" class="btn btn-sm" id="toggle-inspector-btn" aria-pressed="true" title="Ẩn/hiện bảng kiểm định (Ctrl+I)">
-    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="15" y1="4" x2="15" y2="20"/>
-    </svg>
-    Inspector
-  </button>
+  <button type="button" class="tool-btn labeled" id="verify-chain-btn" title="{{ t('run.verify_hint') }}">{{ icon("shield-check", 15) }}<span id="verify-chain-label">SHA-256</span></button>
+  <div class="menu-anchor">
+    <button type="button" class="icon-btn" data-menu="run-menu" aria-haspopup="true" aria-expanded="false" aria-label="{{ t('run.more') }}" title="{{ t('run.more') }}">{{ icon("dots", 18) }}</button>
+    <div class="menu menu-right" id="run-menu" role="menu" hidden>
+      {% if report %}<a class="menu-item" role="menuitem" href="/reports/{{ m.run_id }}.html" target="_blank" rel="noopener">{{ icon("file", 16) }}<span class="mi-text"><span class="mi-title">{{ t('run.report_html') }}</span></span></a>{% endif %}
+      <a class="menu-item" role="menuitem" href="/api/runs/{{ m.run_id }}/sarif">{{ icon("external", 16) }}<span class="mi-text"><span class="mi-title">{{ t('run.export_sarif') }}</span></span></a>
+      <a class="menu-item" role="menuitem" href="/api/runs/{{ m.run_id }}/bundle.zip">{{ icon("download", 16) }}<span class="mi-text"><span class="mi-title">{{ t('run.export_bundle') }}</span><span class="mi-desc">{{ t('run.export_bundle_desc') }}</span></span></a>
+      <div class="menu-sep"></div>
+      <button type="button" class="menu-item" role="menuitem" id="open-cross-verify-btn" data-run-id="{{ m.run_id }}">{{ icon("verify", 16) }}<span class="mi-text"><span class="mi-title">{{ t('run.cross_verify') }}</span><span class="mi-desc">{{ t('run.cross_verify_desc') }}</span></span></button>
+      <a class="menu-item" role="menuitem" href="/targets/{{ m.target_id }}">{{ icon("target", 16) }}<span class="mi-text"><span class="mi-title">{{ t('run.target_profile') }}</span></span></a>
+    </div>
+  </div>
+  <button type="button" class="icon-btn" id="toggle-inspector-btn" aria-pressed="true" aria-label="{{ t('run.toggle_panel') }}" title="{{ t('run.toggle_panel') }} (Ctrl+I)">{{ icon("panel-right", 18) }}</button>
 {% endblock %}
 
 {% block main %}
-{% set init_efforts = active_llm.efforts if active_llm.efforts is defined and active_llm.efforts else ['low', 'medium', 'high'] %}
 {% set u = (r.agent.usage if r.agent and r.agent.usage else m.usage) or {} %}
 <div class="run-split" id="run-split">
-  <div id="run-studio-root" data-run-id="{{ m.run_id }}" data-status="{{ m.status }}" style="display:contents">
-    <!-- Left/Center: Calm DeepSeek Trajectory + Resident Capsule Composer -->
+  <div id="run-studio-root" data-run-id="{{ m.run_id }}" data-status="{{ m.status }}" data-prompt="{{ prompt_text }}" style="display:contents">
     <main class="chat-pane">
       <div class="trajectory" id="trajectory-scroller">
         <div class="trajectory-inner">
-          <!-- Verdict & Scan Phase Stepper -->
-          <section class="verdict-banner" aria-label="Tổng quan phiên kiểm toán">
-            <div class="verdict-banner-top">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                {% if m.gate %}
-                  <span class="gate-badge gate-{{ m.gate.verdict }}" id="banner-status-badge">Gate: {{ m.gate.verdict|gate_label }}</span>
-                {% elif m.status == 'running' %}
-                  <span class="gate-badge gate-RUN" id="banner-status-badge">Đang chạy kiểm toán...</span>
-                {% else %}
-                  <span class="pill" id="banner-status-badge">{{ m.status|gate_label }}</span>
-                {% endif %}
-                {% if m.model %}
-                  <span class="pill mono">{{ (m.usage.connection if m.usage and m.usage.connection else '') }}{% if m.usage and m.usage.connection %} · {% endif %}{{ m.model }}{% if m.usage and m.usage.effort %} ({{ m.usage.effort|capitalize }}){% endif %}</span>
-                {% endif %}
-                {% if m.options and m.options.context_profile %}
-                  <span class="pill mono">Ngữ cảnh: {{ m.options.context_profile }}</span>
-                {% endif %}
-              </div>
-              <span class="small muted mono" id="banner-time-range">{{ m.created_at[:19]|replace('T',' ') }} → {{ (m.finished_at[:19]|replace('T',' ')) if m.finished_at else 'đang chạy' }}</span>
-            </div>
+          {% if thread %}
+          <nav class="thread" aria-label="{{ t('run.earlier_turns') }}">
+            {% for th in thread %}
+            <a class="thread-turn" href="/runs/{{ th.run_id }}">
+              <span class="msg-user compact">{{ th.prompt or t('session.untitled_agent') }}</span>
+              <span class="thread-meta small muted">{{ th.gate|gate_label if th.gate else t('status.' ~ (th.status or 'done')) }} · {{ th.run_id[-9:] }}</span>
+            </a>
+            {% endfor %}
+          </nav>
+          {% endif %}
 
-            <!-- Scan Phase Stepper -->
-            <div class="scan-stepper" id="scan-phase-stepper" aria-label="Tiến độ các giai đoạn kiểm toán">
-              {% set stepper_phases = [
-                ('scope', 'Scope'),
-                ('inventory', 'Inventory'),
-                ('requirement_plan', 'Plan'),
-                ('static', 'Static'),
-                ('dynamic', 'Dynamic'),
-                ('evidence_fusion', 'Fusion'),
-                ('release_gate', 'Gate')
-              ] %}
-              {% for skey, slabel in stepper_phases %}
+          <section class="verdict-banner" aria-label="{{ t('run.overview') }}">
+            <div class="verdict-banner-top">
+              <div class="row-wrap">
+                {% if m.gate %}
+                  <span class="gate-badge gate-{{ m.gate.verdict }}" id="banner-status-badge">Gate · {{ m.gate.verdict|gate_label }}</span>
+                {% elif m.status == 'running' %}
+                  <span class="gate-badge gate-RUN" id="banner-status-badge">{{ t('status.running') }}</span>
+                {% else %}
+                  <span class="gate-badge" id="banner-status-badge">{{ t('status.' ~ m.status) }}</span>
+                {% endif %}
+                {% if m.model %}<span class="pill mono">{{ m.usage.connection if m.usage and m.usage.connection else '' }}{% if m.usage and m.usage.connection %} · {% endif %}{{ m.model }}</span>{% endif %}
+                <span class="pill">{{ t('mode.' ~ (m.mode|replace('-', '_'))) }}</span>
+                {% if m.policy_mode %}<span class="pill">{{ t('policy.' ~ m.policy_mode) }}</span>{% endif %}
+              </div>
+              <span class="small muted mono" id="banner-time-range">{{ m.created_at[:16]|replace('T',' ') }}{% if m.finished_at %} → {{ m.finished_at[11:16] }}{% endif %}</span>
+            </div>
+            <div class="scan-stepper" id="scan-phase-stepper" aria-label="{{ t('run.phases') }}">
+              {% for skey in ('scope', 'inventory', 'requirement_plan', 'static', 'dynamic', 'evidence_fusion', 'release_gate') %}
                 {% set st = steps.get(skey, 'pending') if steps is defined else 'pending' %}
                 <span class="phase-pill" data-step-key="{{ skey }}" data-phase-state="{{ st }}">
                   <span class="dot {{ 'on' if st == 'PASS' else ('pulse' if st == 'running' else ('danger' if st in ('ERROR', 'FAIL') else ('warn' if st in ('PARTIAL', 'CANCELLED') else 'off'))) }}"></span>
-                  <span>{{ slabel }}</span>
+                  <span>{{ t('step.' ~ skey) }}</span>
                 </span>
               {% endfor %}
             </div>
-
             {% if m.gate and m.gate.reasons %}
-              <ul class="verdict-reasons" id="banner-reasons">
-                {% for reason in m.gate.reasons %}
-                  <li>{{ reason }}</li>
-                {% endfor %}
-              </ul>
+            <ul class="verdict-reasons" id="banner-reasons">{% for reason in m.gate.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
             {% endif %}
           </section>
 
-          <!-- In-Stream 4-Row Findings Summary Card -->
-          <section class="findings-summary-card" id="findings-summary-card" {% if not r.findings %}hidden{% endif %} aria-label="Tóm tắt lỗ hổng phát hiện">
+          <section class="findings-summary-card" id="findings-summary-card" {% if not r.findings %}hidden{% endif %} aria-label="{{ t('run.findings') }}">
             <div class="findings-summary-head">
-              <span>Lỗ hổng phát hiện (<span id="summary-findings-count" class="tabular">{{ r.findings|length }}</span>)</span>
-              <div style="display:flex;align-items:center;gap:6px">
-                {% if r.findings|length > 4 %}
-                <button type="button" class="btn btn-sm btn-ghost" id="toggle-summary-all-btn" data-expanded="0">Show all ({{ r.findings|length }})</button>
-                {% endif %}
-              </div>
+              <span>{{ t('run.findings') }} · <span id="summary-findings-count" class="tabular">{{ r.findings|length }}</span></span>
+              <div>{% if r.findings|length > 4 %}<button type="button" class="btn btn-sm btn-ghost" id="toggle-summary-all-btn" data-expanded="0">Show all ({{ r.findings|length }})</button>{% endif %}</div>
             </div>
             <div class="findings-summary-list" id="findings-summary-list">
               {% for f in r.findings %}
-              <button type="button"
-                      class="summary-finding-row {{ 'summary-hidden' if loop.index0 >= 4 else '' }}"
-                      data-jump-finding="{{ f.finding_id|tail }}"
-                      title="{{ f.title }}">
-                <span class="summary-finding-main">
-                  <span class="badge sev-{{ f.severity }}">{{ f.severity|capitalize }}</span>
-                  <span class="summary-finding-title">{{ f.title }}</span>
-                </span>
-                <span class="summary-finding-meta mono">
-                  {% if f.cwe %}<span>{{ f.cwe.id }}</span>{% endif %}
-                  {% if f.location %}<span>{{ f.location.file.split('/')[-1] }}{% if f.location.line %}:{{ f.location.line }}{% endif %}</span>{% endif %}
-                </span>
+              <button type="button" class="summary-finding-row {{ 'summary-hidden' if loop.index0 >= 4 else '' }}" data-jump-finding="{{ f.finding_id|tail }}" title="{{ f.title }}">
+                <span class="summary-finding-main"><span class="badge sev-{{ f.severity }}">{{ f.severity|capitalize }}</span>{% if f.verification == 'candidate' %}<span class="pill pill-warn">candidate</span>{% endif %}<span class="summary-finding-title">{{ f.title }}</span></span>
+                <span class="summary-finding-meta mono">{% if f.cwe %}<span>{{ f.cwe.id }}</span>{% endif %}{% if f.location %}<span>{{ f.location.file.split('/')[-1] }}{% if f.location.line %}:{{ f.location.line }}{% endif %}</span>{% endif %}</span>
               </button>
               {% endfor %}
             </div>
           </section>
 
-          <!-- Live / Reconstructed DisclosureRow Trajectory Feed -->
-          <div id="trajectory-feed" style="display:flex;flex-direction:column;gap:10px" aria-live="polite"></div>
+          <div id="trajectory-feed" class="feed" aria-live="polite"></div>
 
-          <!-- Quiet Live RunningStatus Footer -->
           <div class="running-status" id="running-status" {% if m.status != 'running' %}hidden{% endif %} data-start-ts="{{ m.created_at }}">
-            <span class="spinner" aria-hidden="true"></span>
-            <span id="running-status-text">Đang kiểm toán · 0s</span>
+            <span class="spinner" aria-hidden="true"></span><span id="running-status-text">{{ t('status.running') }}</span>
           </div>
         </div>
       </div>
 
-      <!-- Resident Capsule Prompt Bar + Telemetry ContextMeter Dock -->
       <div class="composer-dock">
-        <form class="composer-box"
-              id="studio-composer-form"
-              data-run-id="{{ m.run_id }}"
-              data-target-id="{{ m.target_id }}"
-              data-has-checkpoint="{{ '1' if has_checkpoint else '0' }}">
-          <div class="composer-error" id="composer-error" role="alert"></div>
-
-          <div class="composer-chips">
-            <button type="button" class="chip mono" data-slash-cmd="/compact">/compact</button>
-            <button type="button" class="chip mono" data-slash-cmd="/nonce-rng">/nonce-rng</button>
-            <button type="button" class="chip mono" data-slash-cmd="/jwt-tls">/jwt-tls</button>
-            <button type="button" class="chip mono" data-slash-cmd="/threat-hunt">/threat-hunt</button>
-          </div>
-
-          <textarea
-            id="composer-textarea"
-            class="composer-input"
-            rows="1"
-            placeholder="Nhập lệnh tiếp nối hoặc đổi workspace/model/effort ngay bên dưới (Ctrl+Enter để gửi)..."></textarea>
-
-          <div class="composer-bar">
-            <div class="composer-controls">
-              <!-- Integrated Workspace Switcher on /runs/{id} -->
-              <div class="composer-pill-group" title="Đổi workspace / mục tiêu kiểm toán">
-                <button type="button" class="composer-pill-icon" data-open-folder-modal aria-label="Mở thư mục từ máy" title="Đồng bộ thư mục từ máy">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-                  </svg>
-                </button>
-                <select id="composer-target" class="composer-pill-select mono" aria-label="Workspace kiểm toán">
-                  {% for t in targets %}
-                  <option value="{{ t.id }}" {{ 'selected' if t.id == m.target_id else '' }}>{{ t.id }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-
-              <!-- Model Selector Pill -->
-              <button type="button" class="ds-pill-btn" data-open-model-picker title="Đổi model ngay cho lượt tiếp nối này (⌘K)">
-                <span class="dot {{ 'on' if active_llm.ok else 'warn' }}" data-active-model-dot></span>
-                <span class="mono" data-active-model-label>{{ active_llm.connection }} · {{ active_llm.model }}</span>
-              </button>
-
-              <!-- Integrated Model Reasoning Effort Selector -->
-              <div class="effort-pill-wrap" title="Độ suy luận (Reasoning effort) của model đang chọn">
-                <span>Effort</span>
-                <select id="composer-effort" class="effort-pill-select" aria-label="Mức độ suy luận của model">
-                  <option value="off" {{ 'selected' if active_llm.effort == 'off' else '' }}>Off</option>
-                  {% for lv in init_efforts if lv != 'off' %}
-                  <option value="{{ lv }}" {{ 'selected' if active_llm.effort == lv else '' }}>{{ lv|capitalize }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-
-              <select id="composer-policy" class="select select-sm" aria-label="Chính sách">
-                <option value="auto" {{ 'selected' if (m.policy_mode or 'auto') == 'auto' else '' }}>Chính sách: Auto</option>
-                <option value="constrained" {{ 'selected' if m.policy_mode == 'constrained' else '' }}>Constrained</option>
-                <option value="unconstrained" {{ 'selected' if m.policy_mode == 'unconstrained' else '' }}>Unconstrained</option>
-              </select>
-
-              <select id="composer-context" class="select select-sm" aria-label="Tối ưu ngữ cảnh">
-                <option value="balanced" selected>Ngữ cảnh: Cân bằng</option>
-                <option value="aggressive">Ngữ cảnh: Nén tối đa</option>
-                <option value="verbatim">Ngữ cảnh: Nguyên văn</option>
-              </select>
-
-              <label class="small muted" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:0 4px">
-                <input type="checkbox" id="composer-no-dynamic"> Bỏ động
-              </label>
-            </div>
-
-            <div class="composer-actions">
-              <button type="button" class="ds-pill-btn" id="composer-compact-btn" title="Tạo checkpoint nén ngữ cảnh và chuyển tiếp sang model đang chọn">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
-                  <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/>
-                  <line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>
-                </svg>
-                Nén &amp; tiếp tục
-              </button>
-              <button type="button" class="btn-stop-circle" id="composer-stop-btn" {% if m.status != 'running' %}hidden{% endif %} aria-label="Dừng phiên kiểm toán" title="Dừng phiên đang chạy">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <rect x="6" y="6" width="12" height="12" rx="2.5"/>
-                </svg>
-              </button>
-              <button type="submit" class="btn-send-circle" id="composer-submit-btn" aria-label="Gửi tiếp" title="Gửi lệnh tiếp nối (Ctrl+Enter)">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="12" y1="19" x2="12" y2="5"/>
-                  <polyline points="5 12 12 5 19 12"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-        </form>
-
-        <!-- Reserved 22px Telemetry Dock with ContextMeter SVG Ring -->
+        {% with run=m %}{% include "_composer.html" %}{% endwith %}
         <div class="composer-telemetry-dock">
           <div class="telemetry-dock-left">
-            <button type="button" class="ctx-meter-btn" id="dock-ctx-btn" title="Mở tab Context &amp; Cache trong Inspector">
+            <button type="button" class="ctx-meter-btn" id="dock-ctx-btn" title="{{ t('run.ctx_hint') }}">
               <svg id="composer-ctx-ring" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
                 <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/>
                 <circle id="composer-ctx-arc" cx="8" cy="8" r="6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="37.7" stroke-dashoffset="37.7" transform="rotate(-90 8 8)"/>
               </svg>
-              <span class="mono" id="dock-ctx-pct">Context: 0%</span>
+              <span class="mono" id="dock-ctx-pct">{{ t('run.context') }} 0%</span>
             </button>
-            <span class="mono small muted" id="dock-cache-pill">Cache: -</span>
+            <span class="mono" id="dock-cache-pill">Cache –</span>
+            <span class="mono" id="dock-cost-pill"></span>
           </div>
           <div class="telemetry-dock-right">
-            <span class="mono small muted" id="dock-cost-pill"></span>
+            <button type="button" class="tool-btn labeled sm" id="composer-compact-btn" title="{{ t('run.compact_hint') }}">{{ icon("compact", 13) }}{{ t('run.compact') }}</button>
           </div>
         </div>
       </div>
     </main>
 
-    <!-- Right Assurance Inspector -->
-    <aside class="inspector-pane" aria-label="Bảng kiểm định bảo mật">
+    <aside class="inspector-pane" aria-label="{{ t('run.panel') }}">
       <div class="inspector-tabs-wrap">
         <div class="inspector-tabs" role="tablist">
-          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="findings">
-            Findings <span class="tab-count tabular" id="tab-count-findings">{{ r.findings|length }}</span>
-          </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dynamic">
-            Dynamic <span class="tab-count tabular" id="tab-count-dynamic">{{ dyn|length }}</span>
-          </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="coverage">
-            SR/CR <span class="tab-count tabular" id="tab-count-coverage">{{ cov|length }}</span>
-          </button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="evidence">
-            Context <span class="tab-count tabular" id="tab-count-evidence">{{ r.evidence|length }}</span>
-          </button>
+          <button type="button" class="tab-btn active" role="tab" id="tab-findings" aria-controls="panel-findings" aria-selected="true" data-tab="findings">{{ t('tab.findings') }} <span class="tab-count tabular" id="tab-count-findings">{{ r.findings|length }}</span></button>
+          <button type="button" class="tab-btn" role="tab" id="tab-dynamic" aria-controls="panel-dynamic" aria-selected="false" tabindex="-1" data-tab="dynamic">{{ t('tab.dynamic') }} <span class="tab-count tabular" id="tab-count-dynamic">{{ dyn|length }}</span></button>
+          <button type="button" class="tab-btn" role="tab" id="tab-coverage" aria-controls="panel-coverage" aria-selected="false" tabindex="-1" data-tab="coverage">SR/CR <span class="tab-count tabular" id="tab-count-coverage">{{ cov|length }}</span></button>
+          <button type="button" class="tab-btn" role="tab" id="tab-evidence" aria-controls="panel-evidence" aria-selected="false" tabindex="-1" data-tab="evidence">{{ t('tab.evidence') }} <span class="tab-count tabular" id="tab-count-evidence">{{ r.evidence|length }}</span></button>
         </div>
       </div>
 
       <div class="inspector-body">
-        <!-- Tab 1: Findings (Scoped Filters + Actionable Remediation) -->
-        <div class="tab-panel active" data-panel="findings">
+        <div class="tab-panel active" role="tabpanel" id="panel-findings" aria-labelledby="tab-findings" data-panel="findings">
           <div class="findings-toolbar">
             <div class="findings-filter-row">
-              <input type="search" id="findings-search-input" placeholder="Tìm lỗ hổng, CWE, tệp..." aria-label="Tìm trong danh sách lỗ hổng">
-              <select id="findings-origin-filter" class="select select-sm" data-origin-filter aria-label="Lọc theo nguồn phát hiện">
-                <option value="all">All origins</option>
-                <option value="deterministic">Deterministic</option>
-                <option value="hybrid">Hybrid</option>
-                <option value="llm">LLM</option>
+              <input type="search" id="findings-search-input" class="input input-sm grow" placeholder="{{ t('run.find_ph') }}" aria-label="{{ t('run.find_ph') }}">
+              <select id="findings-origin-filter" class="select select-sm" data-origin-filter aria-label="{{ t('run.origin') }}">
+                <option value="all">All origins</option><option value="deterministic">Deterministic</option><option value="hybrid">Hybrid</option><option value="llm">LLM</option>
               </select>
-              <select id="findings-grounding-filter" class="select select-sm" data-grounding-filter aria-label="Lọc theo độ xác thực">
-                <option value="all">All grounding</option>
-                <option value="supported">Supported</option>
-                <option value="unverified">Unverified</option>
+              <select id="findings-grounding-filter" class="select select-sm" data-grounding-filter aria-label="{{ t('run.grounding') }}">
+                <option value="all">All grounding</option><option value="supported">Supported</option><option value="unverified">Unverified</option>
               </select>
             </div>
-            <div class="composer-chips">
-              <button type="button" class="chip active" data-sev-filter="all" aria-pressed="true">Tất cả (<span id="sev-count-all">{{ r.findings|length }}</span>)</button>
+            <div class="segmented sev-seg" role="group" aria-label="{{ t('run.severity') }}">
+              <button type="button" class="chip active" data-sev-filter="all" aria-pressed="true">{{ t('common.all') }} <span id="sev-count-all">{{ r.findings|length }}</span></button>
               <button type="button" class="chip" data-sev-filter="critical" aria-pressed="false">Critical</button>
               <button type="button" class="chip" data-sev-filter="high" aria-pressed="false">High</button>
               <button type="button" class="chip" data-sev-filter="medium" aria-pressed="false">Medium</button>
@@ -303,143 +155,162 @@
             </div>
           </div>
 
-          <div id="findings-list" style="display:flex;flex-direction:column;gap:9px">
+          <div id="findings-list" class="stack">
             {% for f in r.findings %}
             {% set f_origin = 'hybrid' if f.extra.get('confirmed_by') else ('llm' if 'agent' in (f.detectors|join(',')|lower) and not f.location else 'deterministic') %}
             {% set f_ground = 'supported' if f.evidence_ids else 'unverified' %}
-            <article class="finding-card"
-                     id="finding-card-{{ f.finding_id|tail }}"
-                     data-sev="{{ f.severity }}"
-                     data-origin="{{ f_origin }}"
-                     data-grounding="{{ f_ground }}"
+            <article class="finding-card" id="finding-card-{{ f.finding_id|tail }}" data-sev="{{ f.severity }}" data-origin="{{ f_origin }}" data-grounding="{{ f_ground }}"
                      data-search="{{ f.finding_id }} {{ f.title }} {{ f.weakness }} {{ f.cwe.id if f.cwe else '' }} {{ f.location.file if f.location else '' }}">
               <div class="finding-card-top">
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                  <span class="mono small muted">{{ f.finding_id|tail }}</span>
+                <div class="row-wrap">
                   <span class="badge sev-{{ f.severity }}">{{ f.severity|capitalize }}</span>
+                  {% if f.verification == 'candidate' %}<span class="pill pill-warn">candidate</span>{% endif %}
+                  {% if f.extra and f.extra.get('poc') %}<span class="pill pill-ok">PoC Verified</span>{% endif %}
+                  {% if f.extra and f.extra.get('finding_kind') == 'hardening' %}<span class="pill">Hardening</span>{% endif %}
                   {% if f.cwe %}<span class="pill mono">{{ f.cwe.id }}</span>{% endif %}
-                  <span class="small muted">{{ f.confidence }}</span>
+                  <span class="mono small muted">{{ f.finding_id|tail }}</span>
                 </div>
-                <span class="small subtle">{{ f.context or 'production' }}</span>
+                <span class="small subtle">{{ f.confidence }}{% if f.context %} · {{ f.context }}{% endif %}</span>
               </div>
               <div class="finding-title">{{ f.title }}</div>
-              {% if f.location %}
-                <div class="mono small muted">{{ f.location.file.split('/')[-1] }}{% if f.location.line %}:{{ f.location.line }}{% endif %}</div>
-              {% endif %}
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                {% for e in f.evidence_ids %}
-                  <button type="button" class="pill mono" data-evidence-seq="{{ e|tail }}" style="cursor:pointer">{{ e|tail }}</button>
-                {% endfor %}
-              </div>
+              {% if f.location %}<div class="mono small muted ellipsis" title="{{ f.location.file }}">{{ f.location.file.split('/')[-1] }}{% if f.location.line %}:{{ f.location.line }}{% endif %}{% if f.location.symbol %} ({{ f.location.symbol }}){% endif %}</div>{% endif %}
+              {% if f.evidence_ids %}<div class="row-wrap">{% for e in f.evidence_ids %}<button type="button" class="pill mono clickable" data-evidence-seq="{{ e|tail }}">{{ e|tail }}</button>{% endfor %}</div>{% endif %}
               <details class="finding-details">
-                <summary>Chi tiết &amp; khắc phục</summary>
-                <div style="margin-top:6px">{{ f.description }}</div>
-                {% if f.cwe and f.cwe.rationale %}<div class="muted" style="margin-top:4px">{{ f.cwe.rationale }}</div>{% endif %}
-                {% for c in f.extra.get("confirmed_by", []) %}
-                  <div class="st-PASS" style="margin-top:4px">Xác nhận động ({{ c.test_id }}): {{ c.summary }}</div>
-                {% endfor %}
+                <summary>{{ t('run.details') }}</summary>
+                <div class="finding-desc">{{ f.description }}</div>
+                {% if f.cwe and f.cwe.rationale %}<div class="muted small">{{ f.cwe.rationale }}</div>{% endif %}
+                {% for c in f.extra.get("confirmed_by", []) %}<div class="st-PASS small">{{ t('run.confirmed') }} ({{ c.test_id }}): {{ c.summary }}</div>{% endfor %}
+                {% if f.extra and f.extra.get('poc') %}
+                {% set poc = f.extra.get('poc') %}
+                <div class="poc-proof-box">
+                  <div class="row-between">
+                    <span class="small"><b>Sandbox PoC</b> · <span class="mono">{{ poc.language or 'python' }}</span></span>
+                    {% if poc.evidence_id %}
+                    <button type="button" class="btn btn-sm" data-rerun-poc="{{ poc.evidence_id }}" data-run-id="{{ m.run_id }}">{{ icon("play", 12) }}{{ t('run.rerun_poc') }}</button>
+                    {% endif %}
+                  </div>
+                  {% if poc.stdout %}<pre>{{ poc.stdout }}</pre>{% endif %}
+                  <div class="small mono muted" data-poc-rerun-out="{{ poc.evidence_id or '' }}" hidden></div>
+                </div>
+                {% endif %}
                 {% if f.location and f.location.snippet %}<pre>{{ f.location.snippet }}</pre>{% endif %}
                 {% set rem_detail = f.get("remediation_detail") %}
                 {% if rem_detail or f.remediation %}
                 <div class="remediation-box">
-                  <div class="small">
-                    <b>Khắc phục ({{ (f.remediation.remediation_id if f.remediation else rem_detail.get('id', '-')) }}):</b>
-                    {{ rem_detail.title if rem_detail else f.remediation.title }}
-                  </div>
-                  {% if rem_detail and rem_detail.get('fix') %}
-                    <pre style="margin:4px 0">{{ rem_detail.fix }}</pre>
-                  {% endif %}
-                  {% if rem_detail and rem_detail.get('retest') %}
-                    <div class="small muted">Kiểm chứng lại: <span class="mono">{{ rem_detail.retest|join(', ') }}</span></div>
-                  {% endif %}
+                  <div class="small"><b>{{ t('run.fix') }} ({{ (f.remediation.remediation_id if f.remediation else rem_detail.get('id', '-')) }}):</b> {{ rem_detail.title if rem_detail else f.remediation.title }}</div>
+                  {% if rem_detail and rem_detail.get('fix') %}<pre>{{ rem_detail.fix }}</pre>{% endif %}
+                  {% if rem_detail and rem_detail.get('retest') %}<div class="small muted">{{ t('run.retest') }} <span class="mono">{{ rem_detail.retest|join(', ') }}</span></div>{% endif %}
                 </div>
                 {% endif %}
               </details>
             </article>
             {% else %}
-            <div class="card small muted" id="findings-empty-msg">Chưa ghi nhận phát hiện nào cho phiên này.</div>
+            <div class="empty-state" id="findings-empty-msg">{{ t('run.no_findings') }}</div>
             {% endfor %}
           </div>
         </div>
 
-        <!-- Tab 2: Dynamic Tests -->
-        <div class="tab-panel" data-panel="dynamic" id="dynamic-panel">
-          {% for t in dyn %}
+        <div class="tab-panel" role="tabpanel" id="panel-dynamic" aria-labelledby="tab-dynamic" data-panel="dynamic">
+          <div id="dynamic-panel" class="stack">
+          {% for tt in dyn %}
           <div class="finding-card">
-            <div class="finding-card-top">
-              <span class="mono small"><b>{{ t.test_id }}</b></span>
-              <span class="pill {{ 'pill-ok' if t.status == 'PASS' else ('pill-danger' if t.status == 'FAIL' else 'pill-warn') }}">{{ t.status|gate_label }}</span>
-            </div>
-            <div class="small muted">{{ t.summary }}</div>
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <span class="mono small muted">{{ t.duration_s }}s</span>
-              {% if t.evidence_id %}
-                <button type="button" class="pill mono" data-evidence-seq="{{ t.evidence_id|tail }}" style="cursor:pointer">{{ t.evidence_id|tail }}</button>
-              {% endif %}
-            </div>
+            <div class="finding-card-top"><span class="mono small"><b>{{ tt.test_id }}</b></span><span class="pill {{ 'pill-ok' if tt.status == 'PASS' else ('pill-danger' if tt.status == 'FAIL' else 'pill-warn') }}">{{ tt.status|gate_label }}</span></div>
+            <div class="small muted">{{ tt.summary }}</div>
+            <div class="row-between"><span class="mono small muted">{{ tt.duration_s }}s</span>{% if tt.evidence_id %}<button type="button" class="pill mono clickable" data-evidence-seq="{{ tt.evidence_id|tail }}">{{ tt.evidence_id|tail }}</button>{% endif %}</div>
           </div>
           {% else %}
-          <div class="card small muted">Chưa có kết quả kiểm thử động trong phiên này.</div>
+          <div class="empty-state">{{ t('run.no_dynamic') }}</div>
           {% endfor %}
+          </div>
         </div>
 
-        <!-- Tab 3: SR/CR Coverage Matrix -->
-        <div class="tab-panel" data-panel="coverage" id="coverage-panel">
+        <div class="tab-panel" role="tabpanel" id="panel-coverage" aria-labelledby="tab-coverage" data-panel="coverage">
+          <div id="coverage-panel" class="stack">
           {% for rid, v in cov.items() %}
           <div class="finding-card">
-            <div class="finding-card-top">
-              <b>{{ rid }}</b>
-              <span class="pill {{ 'pill-ok' if v.status == 'PASS' else ('pill-danger' if v.status == 'FAIL' else 'pill-warn') }}">{{ v.status|gate_label }}</span>
-            </div>
+            <div class="finding-card-top"><b>{{ rid }}</b><span class="pill {{ 'pill-ok' if v.status == 'PASS' else ('pill-danger' if v.status == 'FAIL' else 'pill-warn') }}">{{ v.status|gate_label }}</span></div>
             <div class="small muted">{{ v.text }}</div>
-            <div class="small mono">
-              {% for c in v.checks %}
-                <span class="st-{{ c.status }}">{{ c.check }}={{ c.status }}</span>{% if not loop.last %} · {% endif %}
-              {% endfor %}
-            </div>
+            <div class="small mono">{% for c in v.checks %}<span class="st-{{ c.status }}">{{ c.check }}={{ c.status }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</div>
           </div>
           {% else %}
-          <div class="card small muted">Chưa có ma trận yêu cầu cho phiên này.</div>
+          <div class="empty-state">{{ t('run.no_coverage') }}</div>
           {% endfor %}
+          </div>
         </div>
 
-        <!-- Tab 4: Context Optimization & SHA-256 Evidence Ledger -->
-        <div class="tab-panel" data-panel="evidence">
+        <div class="tab-panel" role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence" data-panel="evidence">
           {% set hm = (r.agent.harness_metrics if r.agent and r.agent.harness_metrics else {}) %}
           <div class="meter-card">
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <span class="small"><b>Tối ưu ngữ cảnh &amp; KV-Cache</b></span>
-              <span class="mono small muted" id="stat-ctx-pct">-</span>
-            </div>
-            <div class="meter-bar"><div class="meter-fill" id="inspector-ctx-fill" style="width:0%"></div></div>
+            <div class="row-between"><span class="small"><b>{{ t('run.ctx_title') }}</b></span><span class="mono small muted" id="stat-ctx-pct">–</span></div>
+            <div class="meter-bar"><div class="meter-fill" id="inspector-ctx-fill"></div></div>
             <div class="meter-grid">
-              <div class="meter-stat"><div class="meter-stat-k">Tỷ lệ cache hit</div><div class="meter-stat-v" id="stat-cache-hit">-</div></div>
-              <div class="meter-stat"><div class="meter-stat-k">Output tokens</div><div class="meter-stat-v" id="stat-out-tok">-</div></div>
-              <div class="meter-stat"><div class="meter-stat-k">Đã cắt tỉa</div><div class="meter-stat-v" id="stat-pruned">{{ hm.pruned_blocks|default(0) }} blk / {{ hm.pruned_chars|default(0) }} ch</div></div>
-              <div class="meter-stat"><div class="meter-stat-k">Số lần nén</div><div class="meter-stat-v" id="stat-compactions">{{ hm.compactions|default(0) }}</div></div>
-              <div class="meter-stat"><div class="meter-stat-k">Chi phí ước tính</div><div class="meter-stat-v" id="stat-cost-usd">-</div></div>
-              <div class="meter-stat"><div class="meter-stat-k">Lời gọi tool</div><div class="meter-stat-v" id="stat-tool-calls">{{ hm.tool_calls|default(r.evidence|length) }}</div></div>
+              <div class="meter-stat"><div class="meter-stat-k">Cache hit</div><div class="meter-stat-v" id="stat-cache-hit">–</div></div>
+              <div class="meter-stat"><div class="meter-stat-k">Output tokens</div><div class="meter-stat-v" id="stat-out-tok">–</div></div>
+              <div class="meter-stat"><div class="meter-stat-k">{{ t('run.pruned') }}</div><div class="meter-stat-v" id="stat-pruned">{{ hm.pruned_blocks|default(0) }} blk / {{ hm.pruned_chars|default(0) }} ch</div></div>
+              <div class="meter-stat"><div class="meter-stat-k">{{ t('run.compactions') }}</div><div class="meter-stat-v" id="stat-compactions">{{ hm.compactions|default(0) }}</div></div>
+              <div class="meter-stat"><div class="meter-stat-k">{{ t('run.cost') }}</div><div class="meter-stat-v" id="stat-cost-usd">–</div></div>
+              <div class="meter-stat"><div class="meter-stat-k">{{ t('run.tool_calls') }}</div><div class="meter-stat-v" id="stat-tool-calls">{{ hm.tool_calls|default(r.evidence|length) }}</div></div>
             </div>
           </div>
-
-          <div class="conn-group-title" style="margin-top:6px">Chuỗi bằng chứng SHA-256 (<span id="ledger-count">{{ r.evidence|length }}</span>)</div>
-          <div id="evidence-ledger-list" style="display:flex;flex-direction:column;gap:9px">
+          <div class="conn-group-title">{{ t('run.ledger') }} (<span id="ledger-count">{{ r.evidence|length }}</span>)</div>
+          <div id="evidence-ledger-list" class="stack">
             {% for e in r.evidence %}
             <div class="finding-card">
-              <div class="finding-card-top">
-                <button type="button" class="pill mono" data-evidence-seq="{{ e.evidence_id|tail }}" style="cursor:pointer">{{ e.evidence_id|tail }}</button>
-                <span class="mono small muted">{{ e.hash|short(12) }}…</span>
-              </div>
+              <div class="finding-card-top"><button type="button" class="pill mono clickable" data-evidence-seq="{{ e.evidence_id|tail }}">{{ e.evidence_id|tail }}</button><span class="mono small muted">{{ e.hash|short(12) }}…</span></div>
               <div class="mono small"><b>{{ e.tool or e.kind }}</b></div>
               <div class="small muted">{{ e.summary }}</div>
             </div>
             {% else %}
-            <div class="card small muted">Chưa có bản ghi bằng chứng.</div>
+            <div class="empty-state">{{ t('run.no_evidence') }}</div>
             {% endfor %}
           </div>
         </div>
       </div>
     </aside>
+  </div>
+</div>
+
+<!-- Cross-model verification modal -->
+<div class="modal-backdrop" id="cross-verify-modal" aria-hidden="true">
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="cross-verify-title" style="--panel-w:500px">
+    <div class="modal-head">
+      <div>
+        <h2 id="cross-verify-title">{{ t('run.cross_verify') }}</h2>
+        <div class="small muted">{{ t('run.cross_verify_desc') }}</div>
+      </div>
+      <button type="button" class="icon-btn" data-close-modal="cross-verify-modal" aria-label="{{ t('common.close') }}">{{ icon("close", 17) }}</button>
+    </div>
+    <form id="cross-verify-form" data-run-id="{{ m.run_id }}">
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span>{{ t('scan.connection') }}</span>
+            <select class="select mono" id="cv-conn-select" name="connection">
+              {% for c in llm_state.connections %}
+              <option value="{{ c.name }}">{{ c.name }} ({{ c.provider }})</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>Model</span>
+            <input class="input mono" id="cv-model-input" name="model" placeholder="default">
+          </label>
+        </div>
+        <label class="field">
+          <span>{{ t('model.effort') }}</span>
+          <select class="select" id="cv-effort-select" name="effort">
+            <option value="medium">Medium</option>
+            <option value="high" selected>High</option>
+            <option value="xhigh">Xhigh</option>
+          </select>
+        </label>
+        <div id="cross-verify-err" class="composer-error" role="alert"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-sm" data-close-modal="cross-verify-modal">{{ t('common.cancel') }}</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="cv-submit-btn">{{ icon("verify", 14) }}{{ t('run.cross_verify_go') }}</button>
+      </div>
+    </form>
   </div>
 </div>
 {% endblock %}

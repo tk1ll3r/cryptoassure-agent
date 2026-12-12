@@ -135,6 +135,14 @@ class RunContext:
             self._fseq += 1
             return f"{self.run_id}:F{self._fseq:03d}"
 
+    def reserve_finding_ids(self, findings: list[Finding]) -> None:
+        """Keep generated finding ids unique when findings arrive from an MCP subprocess."""
+        for finding in findings:
+            suffix = str(finding.finding_id).rsplit(":F", 1)[-1]
+            if suffix.isdigit():
+                with self._flock:
+                    self._fseq = max(self._fseq, int(suffix))
+
     def add_finding(self, f: Finding) -> Finding:
         with self._flock:
             self.findings.append(f)

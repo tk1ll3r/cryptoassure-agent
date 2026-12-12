@@ -39,6 +39,7 @@ def make_finding(
     confidence: str = "medium",
     context: str | None = None,
     origin: str = "deterministic",
+    verification: str = "confirmed",
     severity: str | None = None,
     track: str | None = None,
     extra: dict[str, Any] | None = None,
@@ -62,6 +63,7 @@ def make_finding(
         evidence_ids=list(dict.fromkeys(evidence_ids)),
         detectors=list(dict.fromkeys(detectors)),
         context=context,
+        verification=verification if verification in ("candidate", "confirmed") else "confirmed",
         requirement_ids=list(w.get("req", [])),
         remediation=Remediation(remediation_id=rem_id, title=rem.get("title")) if rem_id else None,
         origin=origin,
@@ -110,6 +112,57 @@ def from_secret(ctx: RunContext, target_id: str, hit: dict[str, Any], evidence_i
         context=hit.get("context"),
         extra={"secret_meta": hit.get("detail", {})},
     )
+
+
+def from_js_signal(ctx: RunContext, target_id: str, signal: dict[str, Any], evidence_id: str) -> Finding | None:
+    """Turn a high-confidence client-bundle crypto/secret signal into a deterministic finding.
+
+    The signal carries only a fingerprint and metadata; the matched source excerpt is deliberately
+    absent so a hard-coded key or token is never copied into findings or evidence.
+    """
+    weakness = str(signal.get("weakness") or "")
+    if not weakness or not knowledge.weakness(weakness):
+        return None
+    asset = str(signal.get("asset") or "javascript bundle")
+    line = int(signal.get("line") or 1)
+    kind = str(signal.get("kind") or "client_signal")
+    message = str(signal.get("message") or "client-side crypto/key handling signal")
+    return make_finding(
+        ctx,
+        weakness=weakness,
+        title=f"{knowledge.weakness(weakness).get('name', weakness)} in client bundle ({Path(asset).name}:{line})",
+        description=f"{message}. Observed in {asset}:{line}; evidence is the signed bundle digest, not the secret value.",
+        target_id=target_id,
+        location=Location(file=asset, line=line),
+        evidence_ids=[evidence_id],
+        detectors=[f"JS-{kind.upper()}"],
+        confidence=str(signal.get("confidence") or "medium"),
+        severity=str(signal.get("severity") or "medium"),
+        extra={"js_signal": {
+            "kind": kind,
+            "asset": asset,
+            "line": line,
+            "fingerprint": signal.get("fingerprint"),
+            "detail": signal.get("detail") or {},
+        }},
+    )
+
+
+def from_js_intel(ctx: RunContext, target_id: str, js_intel: dict[str, Any], evidence_id: str) -> list[Finding]:
+    out: list[Finding] = []
+    seen: set[tuple[str, str, int, str]] = set()
+    for signal in (js_intel or {}).get("signals") or []:
+        if not isinstance(signal, dict) or not signal.get("auto"):
+            continue
+        key = (str(signal.get("weakness")), str(signal.get("asset")), int(signal.get("line") or 1),
+               str(signal.get("fingerprint") or ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        finding = from_js_signal(ctx, target_id, signal, evidence_id)
+        if finding:
+            out.append(finding)
+    return out
 
 
 def from_dynamic(ctx: RunContext, target_id: str, test: dict[str, Any], issue: dict[str, Any]) -> Finding:

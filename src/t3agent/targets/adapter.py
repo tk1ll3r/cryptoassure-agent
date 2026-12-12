@@ -57,6 +57,10 @@ def capabilities(profile: TargetProfile) -> set[str]:
         caps.add("expired_token")  # the lab issuer accepts a ttl
     if svc.dpop and svc.dpop.protected is not None:
         caps.add("dpop")
+    if svc.business_logic:
+        caps.add("business_logic")
+    if svc.cors_probe:
+        caps.add("cors")
     if svc.samplers:
         caps.add("samplers")
     if svc.log_files or svc.log_command:
@@ -67,14 +71,14 @@ def capabilities(profile: TargetProfile) -> set[str]:
 
 
 class CryptoApiClient:
-    def __init__(self, profile: TargetProfile, *, fresh_connections: bool = False, timeout: float | None = None, transport=None):
+    def __init__(self, profile: TargetProfile, *, fresh_connections: bool = False, timeout: float | None = None, transport=None, identity_id: str = ""):
         if not profile.service:
             raise ApiNotSupported(f"target {profile.id} has no service")
         self.profile = profile
         self.api = profile.service.crypto_api
         self.jwt = profile.service.jwt
         self.base_url = profile.service.base_url.rstrip("/")
-        self.pc = ProductClient(profile, fresh=fresh_connections, timeout=timeout, transport=transport)
+        self.pc = ProductClient(profile, fresh=fresh_connections, timeout=timeout, transport=transport, identity_id=identity_id)
         self.fresh = fresh_connections
 
     @property

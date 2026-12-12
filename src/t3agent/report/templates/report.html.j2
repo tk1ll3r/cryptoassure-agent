@@ -58,10 +58,10 @@
 {% endif %}
 
 <h2>Finding</h2>
-<table><thead><tr><th>ID</th><th>Mức</th><th>Tin cậy</th><th>CWE</th><th>Finding</th><th>Vị trí</th><th>Ngữ cảnh</th></tr></thead><tbody>
+<table><thead><tr><th>ID</th><th>Mức</th><th>Tin cậy</th><th>Xác minh</th><th>CWE</th><th>Finding</th><th>Vị trí</th><th>Ngữ cảnh</th></tr></thead><tbody>
 {% for f in findings %}
 <tr><td><a href="#{{ f.finding_id.split(':')[-1] }}">{{ f.finding_id.split(":")[-1] }}</a></td>
-<td><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.confidence }}</td>
+<td><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.confidence }}</td><td>{{ f.verification }}</td>
 <td>{{ f.cwe.id if f.cwe else "-" }}</td><td>{{ f.title }}</td><td class="mono small">{{ f._loc }}</td><td>{{ f.context or "production" }}</td></tr>
 {% endfor %}
 </tbody></table>
@@ -69,7 +69,7 @@
 {% for f in findings %}
 <div class="card" id="{{ f.finding_id.split(':')[-1] }}">
 <h3><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.finding_id.split(":")[-1] }}. {{ f.title }}</h3>
-<div class="small muted">weakness <code>{{ f.weakness }}</code> · track {{ f.track }} · tin cậy {{ f.confidence }} · grounding {{ f.grounding }} · {{ f.requirement_ids | join(", ") }} · phát hiện bởi {{ f.detectors | join(", ") }}</div>
+<div class="small muted">weakness <code>{{ f.weakness }}</code> · track {{ f.track }} · tin cậy {{ f.confidence }} · xác minh {{ f.verification }} · grounding {{ f.grounding }} · {{ f.requirement_ids | join(", ") }} · phát hiện bởi {{ f.detectors | join(", ") }}</div>
 {% if f.cwe %}<p><b>{{ f.cwe.id }}</b> {{ f.cwe.name or "" }}<br><span class="small muted">{{ f.cwe.rationale }}</span></p>{% endif %}
 {% if f.location and f.location.snippet %}<pre>{{ f._loc }}
 {{ f.location.snippet }}</pre>{% endif %}

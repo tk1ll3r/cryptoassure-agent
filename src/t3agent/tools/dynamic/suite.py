@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import jwt
 import os
 import re
 import subprocess
@@ -25,10 +26,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urljoin
 
 from t3agent.targets.adapter import ApiNotSupported, CryptoApiClient, capabilities, jwt_parts
 from t3agent.targets.client import ProductClient, request_stats
 from t3agent.targets.profile import TargetProfile
+from t3agent.targets.surface import same_origin
 from t3agent.tools.rng import predictors as P
 
 P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
@@ -58,8 +61,8 @@ class TestEnv:
     cache: dict[str, Any] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def client(self, fresh: bool = False) -> CryptoApiClient:
-        return CryptoApiClient(self.profile, fresh_connections=fresh)
+    def client(self, fresh: bool = False, identity_id: str = "") -> CryptoApiClient:
+        return CryptoApiClient(self.profile, fresh_connections=fresh, identity_id=identity_id)
 
     @property
     def api(self):
@@ -279,7 +282,9 @@ def t_nonce_uniq(env: TestEnv) -> TestResult:
     if uniq < len(nonces):
         r.status = "FAIL"
         dups = _dup_nonces([s for s in env.samples if s["phase"] == "seq"])
-        label = "nonce_reuse" if uniq > 1 else "static_iv"
+        # Reusing one key with the same nonce for separate messages is nonce_reuse; a constant
+        # IV is the root cause and is called out in the summary, not used as the label.
+        label = "nonce_reuse"
         r.issues.append({"weakness": label, "summary": f"{len(nonces) - uniq} repeated nonces in {len(nonces)} encryptions under one key" + (" (the same IV every time)" if uniq == 1 else ""), "examples_hex": [k.hex() for k in list(dups)[:3]]})
         r.summary = r.issues[0]["summary"]
     else:
@@ -312,12 +317,130 @@ def t_nonce_concurrent(env: TestEnv) -> TestResult:
         r.status = "FAIL"
         cross = sum(1 for v in dups.values() if len({s["phase"] for s in v}) > 1)
         ctr = P.counter_analysis(allv)
-        label = "fork_clone" if not ctr["counter_like"] and uniq > len(allv) // 4 else ("static_iv" if uniq == 1 else "nonce_reuse")
+        label = "fork_clone" if not ctr["counter_like"] and uniq > len(allv) // 4 else "nonce_reuse"
         r.issues.append({"weakness": label, "summary": f"{len(allv) - uniq} repeated nonces across {threads} concurrent clients ({cross} repeats seen by different clients) - consistent with duplicated PRNG state across worker processes" if label == "fork_clone" else f"{len(allv) - uniq} repeated nonces under concurrency", "examples_hex": [k.hex() for k in list(dups)[:3]]})
         r.summary = r.issues[0]["summary"]
     else:
         r.summary = f"{len(allv)} concurrent nonces, all unique"
     return r
+
+
+@dtest("DT-RACE-QUOTA", "Concurrent requests preserve configured single-use state invariants",
+       ["SR-04", "CR-05"], state_changing=True, level="full", needs=("business_logic",),
+       est=lambda e: sum(p.concurrency * 2 + (2 if p.reset else 0) for p in e.profile.service.business_logic))
+def t_race_quota(env: TestEnv) -> TestResult:
+    title = TESTS["DT-RACE-QUOTA"]["title"]
+    probes = env.profile.service.business_logic
+    if not probes:
+        return TestResult("DT-RACE-QUOTA", title, "SKIP", summary="profile has no configured business_logic probes", state_changing=True)
+    rows = []
+    issues = []
+    for probe in probes:
+        if not probe.reset:
+            rows.append({"id": probe.id, "status": "SKIP", "reason": "no explicit reset/cleanup operation configured"})
+            continue
+        reset_client = env.client(identity_id=probe.reset_identity_id)
+        before, _ = reset_client.pc.call_op(probe.reset)
+        reset_client.close()
+        if not 200 <= before.status_code < 300:
+            rows.append({"id": probe.id, "status": "ERROR", "reason": f"pre-test reset returned HTTP {before.status_code}"})
+            continue
+
+        statuses: list[int] = []
+        errors: list[str] = []
+        lock = threading.Lock()
+
+        def worker() -> None:
+            try:
+                client = env.client(identity_id=probe.identity_id)
+                try:
+                    response, _ = client.pc.call_op(probe.request)
+                    status = response.status_code
+                finally:
+                    client.close()
+                with lock:
+                    statuses.append(status)
+            except Exception as exc:
+                with lock:
+                    errors.append(f"{type(exc).__name__}: {exc}")
+
+        threads = [threading.Thread(target=worker) for _ in range(max(1, min(int(probe.concurrency), 32)))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        cleanup_client = env.client(identity_id=probe.reset_identity_id)
+        cleanup, _ = cleanup_client.pc.call_op(probe.reset)
+        cleanup_client.close()
+        successes = sum(200 <= status < 300 for status in statuses)
+        overflow = successes > int(probe.expected_max_successes)
+        row = {"id": probe.id, "status": "FAIL" if overflow else "PASS" if not errors and 200 <= cleanup.status_code < 300 else "ERROR",
+               "concurrency": len(threads), "statuses": sorted(str(s) for s in statuses),
+               "successful_transitions": successes, "allowed_successes": probe.expected_max_successes,
+               "cleanup_status": cleanup.status_code, "errors": errors[:5]}
+        rows.append(row)
+        if overflow:
+            issues.append({"weakness": "race_condition",
+                           "summary": f"{successes} of {len(statuses)} concurrent requests passed a limit of {probe.expected_max_successes} ({probe.id})"})
+    failures = [x for x in rows if x["status"] in {"ERROR", "FAIL"}]
+    status = "FAIL" if issues else "ERROR" if failures else "PASS"
+    result = TestResult("DT-RACE-QUOTA", title, status, issues=issues,
+                        observations={"probes": rows, "cleanup_performed": True}, state_changing=True)
+    result.summary = issues[0]["summary"] if issues else f"{len(probes)} configured race probes completed with cleanup"
+    return result
+
+
+@dtest("DT-CORS-CREDENTIALS", "An untrusted origin cannot read a protected cookie-authenticated response",
+       ["SR-04"], needs=("cors",), level="active", est=3)
+def t_cors_credentials(env: TestEnv) -> TestResult:
+    title = TESTS["DT-CORS-CREDENTIALS"]["title"]
+    probe = env.profile.service.cors_probe
+    if not probe or not probe.request.auth or probe.request.method.upper() not in {"GET", "HEAD"}:
+        return TestResult("DT-CORS-CREDENTIALS", title, "SKIP",
+                          summary="configure a read-only authenticated GET/HEAD cors_probe")
+    probe_url = urljoin(env.profile.service.base_url.rstrip("/") + "/", probe.request.path)
+    if not same_origin(probe_url, env.profile.service.base_url):
+        return TestResult("DT-CORS-CREDENTIALS", title, "SKIP",
+                          summary="cors_probe must stay on the configured service origin")
+    identity_id = probe.identity_id or (env.profile.service.identities[0].id if env.profile.service.identities else "")
+    identity = next((item for item in env.profile.service.identities if item.id == identity_id), None)
+    auth_spec = identity.auth if identity else env.profile.service.auth
+    use = auth_spec.login.use_as if auth_spec and auth_spec.login else None
+    if not use or not use.cookie:
+        return TestResult("DT-CORS-CREDENTIALS", title, "SKIP",
+                          summary="a cookie-authenticated test identity is required to prove browser credential impact")
+
+    origin = probe.untrusted_origin.rstrip("/")
+    with ProductClient(env.profile, use_auth=False) as unauthenticated:
+        control, _ = unauthenticated.call_op(probe.request, {}, auth=False, headers={"Origin": origin})
+    if 200 <= control.status_code < 300:
+        return TestResult("DT-CORS-CREDENTIALS", title, "SKIP",
+                          summary="the configured endpoint is readable without credentials; it cannot prove protected-data exposure",
+                          observations={"unauthenticated_status": control.status_code})
+    with ProductClient(env.profile, identity_id=identity_id) as authenticated:
+        response, _ = authenticated.call_op(probe.request, {}, auth=True, headers={"Origin": origin})
+    if not 200 <= response.status_code < 300:
+        return TestResult("DT-CORS-CREDENTIALS", title, "ERROR",
+                          summary=f"cookie-authenticated control failed with HTTP {response.status_code}",
+                          observations={"unauthenticated_status": control.status_code,
+                                        "authenticated_status": response.status_code})
+    allow_origin = response.headers.get("access-control-allow-origin", "")
+    allow_credentials = response.headers.get("access-control-allow-credentials", "").lower() == "true"
+    confirmed = allow_origin == origin and allow_credentials and bool(response.content)
+    observations = {"identity_id": identity_id, "origin": origin,
+                    "unauthenticated_status": control.status_code,
+                    "authenticated_status": response.status_code,
+                    "allow_origin": allow_origin, "allow_credentials": allow_credentials,
+                    "authenticated_body_sha256": hashlib.sha256(response.content).hexdigest(),
+                    "response_nonempty": bool(response.content)}
+    result = TestResult("DT-CORS-CREDENTIALS", title, "FAIL" if confirmed else "PASS",
+                        observations=observations)
+    if confirmed:
+        result.issues.append({"weakness": "cors_credentials",
+                              "summary": f"untrusted origin {origin} was allowed to read a nonempty protected response using cookie identity '{identity_id}'"})
+    result.summary = result.issues[0]["summary"] if confirmed else "the protected response was not exposed to the configured untrusted origin"
+    return result
 
 
 @dtest("DT-NONCE-RESTART", "Nonce uniqueness across a service restart", ["SR-03", "CR-03"], state_changing=True, needs=("encrypt", "restart"), est=lambda e: 3 * int(e.params.get("restart_samples", 200)))
@@ -349,7 +472,7 @@ def t_nonce_restart(env: TestEnv) -> TestResult:
     if inter:
         r.status = "FAIL"
         ctr = P.counter_analysis(after)
-        label = "counter_reset" if ctr["counter_like"] else ("static_iv" if len(set(after)) == 1 else "nonce_reuse")
+        label = "counter_reset" if ctr["counter_like"] else "nonce_reuse"
         r.issues.append({"weakness": label, "summary": f"{len(inter)} of {len(after)} nonces issued after the restart had already been used under the same key before it" + (" (in-memory counter restarted from its initial value)" if label == "counter_reset" else ""), "examples_hex": [x.hex() for x in sorted(inter)[:3]]})
         r.summary = r.issues[0]["summary"]
     else:
@@ -528,6 +651,68 @@ def t_jwt_unsigned(env: TestEnv) -> TestResult:
         r.issues.append({"weakness": "jwt_no_verify", "summary": f"forged tokens accepted ({', '.join(accepted)}): attacker can mint arbitrary claims (sub=admin)"})
     r.summary = r.issues[0]["summary"] if accepted else f"all {len(cases)} forged tokens rejected"
     return r
+
+
+@dtest("DT-JWT-WEAK-SECRET", "A token forged with a configured known weak HS256 test secret is rejected",
+       ["SR-04", "CR-05"], needs=("token_issue", "token_verify"), est=2)
+def t_jwt_weak_secret(env: TestEnv) -> TestResult:
+    title = TESTS["DT-JWT-WEAK-SECRET"]["title"]
+    spec = env.profile.service.jwt
+    secret_name = spec.weak_hs_secret_env if spec else None
+    secret = os.environ.get(secret_name or "")
+    if not secret:
+        return TestResult("DT-JWT-WEAK-SECRET", title, "SKIP",
+                          summary=f"configure weak_hs_secret_env and set {secret_name or 'the test secret env var'}")
+    if not spec or not spec.admin_check:
+        return TestResult("DT-JWT-WEAK-SECRET", title, "SKIP",
+                          summary="configure jwt.admin_check as a read-only admin-only operation to prove privilege impact")
+    test_identity_id = spec.test_identity_id or next(
+        (identity.id for identity in env.profile.service.identities if identity.role.lower() != "admin"), ""
+    )
+    if not test_identity_id:
+        return TestResult("DT-JWT-WEAK-SECRET", title, "SKIP",
+                          summary="configure a non-admin jwt.test_identity_id for the valid-token control")
+    c = env.client(identity_id=test_identity_id)
+    control = c.token_issue("t3-probe", "read")
+    if not control.get("ok"):
+        return TestResult("DT-JWT-WEAK-SECRET", title, "ERROR", summary="could not obtain a valid test token control")
+    valid = c.token_verify(control["token"])
+    if not valid.get("ok"):
+        return TestResult("DT-JWT-WEAK-SECRET", title, "ERROR",
+                          summary=f"genuine token control was rejected (HTTP {valid.get('status')})")
+
+    def admin_check(token: str):
+        use = spec.token_in
+        headers = {}
+        if use.header:
+            headers[use.header] = use.format.replace("{token}", token)
+        if use.cookie:
+            headers["Cookie"] = f"{use.cookie}={token}"
+        response, _ = c.pc.call_op(spec.admin_check, {}, auth=False, headers=headers)
+        return response
+
+    ordinary = admin_check(control["token"])
+    if 200 <= ordinary.status_code < 300:
+        return TestResult("DT-JWT-WEAK-SECRET", title, "SKIP",
+                          summary=f"non-admin control already reached jwt.admin_check (HTTP {ordinary.status_code}); cannot attribute impact to token forgery")
+    now = int(time.time())
+    forged = jwt.encode({"sub": "t3-forged-admin", "role": "admin", "scope": "admin",
+                         "iat": now, "exp": now + 300}, secret, algorithm="HS256")
+    result = admin_check(forged)
+    accepted = 200 <= result.status_code < 300
+    out = TestResult("DT-JWT-WEAK-SECRET", title, "FAIL" if accepted else "PASS",
+                     observations={"test_identity_id": test_identity_id,
+                                   "valid_token_status": valid.get("status"),
+                                   "ordinary_admin_check_status": ordinary.status_code,
+                                   "forged_admin_check_status": result.status_code,
+                                   "control_body_sha256": hashlib.sha256(ordinary.content).hexdigest(),
+                                   "forged_body_sha256": hashlib.sha256(result.content).hexdigest(),
+                                   "accepted": accepted, "forged_token_sha256": hashlib.sha256(forged.encode()).hexdigest()})
+    if accepted:
+        out.issues.append({"weakness": "jwt_weak_secret",
+                           "summary": f"non-admin identity '{test_identity_id}' was denied, but a token with forged administrator claims signed by the configured test secret reached the admin-only operation"})
+    out.summary = out.issues[0]["summary"] if accepted else "forged HS256 administrator token was denied by the admin-only operation"
+    return out
 
 
 @dtest("DT-JWT-EXPIRED", "Expired JWT is rejected", ["SR-02"], needs=("token_verify", "expired_token"), est=2)
@@ -831,8 +1016,8 @@ def t_logs(env: TestEnv) -> TestResult:
 
 
 # ------------------------------------------------------------------ runner
-ORDER = ["DT-AEAD-KAT", "DT-AEAD-ROUNDTRIP", "DT-AEAD-TAMPER", "DT-NONCE-UNIQ", "DT-NONCE-PREDICT", "DT-NONCE-CONCURRENT", "DT-NONCE-RESTART", "DT-GCM-REUSE-IMPACT",
-         "DT-ECDSA-NONCE", "DT-JWT-UNSIGNED", "DT-JWT-EXPIRED", "DT-JWT-ALG-CONFUSION", "DT-KEY-EXPIRED-USE", "DT-FIELD-ECB", "DT-SESSION-ENTROPY", "DT-SESSION-PREDICT",
+ORDER = ["DT-AEAD-KAT", "DT-AEAD-ROUNDTRIP", "DT-AEAD-TAMPER", "DT-NONCE-UNIQ", "DT-NONCE-PREDICT", "DT-NONCE-CONCURRENT", "DT-RACE-QUOTA", "DT-CORS-CREDENTIALS", "DT-NONCE-RESTART", "DT-GCM-REUSE-IMPACT",
+         "DT-ECDSA-NONCE", "DT-JWT-UNSIGNED", "DT-JWT-WEAK-SECRET", "DT-JWT-EXPIRED", "DT-JWT-ALG-CONFUSION", "DT-KEY-EXPIRED-USE", "DT-FIELD-ECB", "DT-SESSION-ENTROPY", "DT-SESSION-PREDICT",
          "DT-TLS-CERT", "DT-LOG-SECRETS", "DT-KEY-ROTATION"]
 SAMPLERS_AFTER = "DT-SESSION-PREDICT"  # sampler tests run before TLS / log checks (the log check looks for issued values)
 
@@ -881,8 +1066,15 @@ def skip_reason(env: TestEnv, test_id: str) -> str | None:
         return f"not available for this target (profile lacks: {', '.join(missing)})"
     if LEVELS[meta["level"]] > LEVELS[env.level]:
         return f"level '{meta['level']}' test; run with --level {meta['level']}"
-    if meta["state_changing"] and not env.lab and not env.params.get("allow_state_change"):
-        return "state-changing test; pass --allow-state-change (staging only)"
+    if meta["state_changing"]:
+        mode = str(env.params.get("operation_mode") or "")
+        if mode == "read-only":
+            return "read-only operation mode blocks state-changing tests"
+        if mode == "safe-active":
+            if not env.lab and not env.params.get("allow_state_change"):
+                return "state-changing test; safe-active needs allow_state_change (staging/test only)"
+        elif mode != "unconstrained-authorized" and not env.lab and not env.params.get("allow_state_change"):
+            return "state-changing test; pass --allow-state-change (staging only)"
     return None
 
 

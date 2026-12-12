@@ -1,6 +1,7 @@
 """`t3 scan`, `t3 report`, `t3 tools` commands."""
 from __future__ import annotations
 
+import sys
 from typing import List, Optional
 
 import typer
@@ -9,6 +10,26 @@ from rich.table import Table
 from t3agent.cli import app, console
 
 SEV_STYLE = {"critical": "bold red", "high": "red", "medium": "yellow", "low": "green", "info": "dim"}
+
+
+def confirm_unrestricted(target: str, policy: Optional[str], opts: dict) -> None:
+    """Bypass and unconstrained runs ask the operator once before live/state-changing tool use."""
+    from t3agent.core.policy import resolve_policy
+    from t3agent.targets.profile import get_target
+
+    if opts.get("no_dynamic") or opts.get("operation_mode") == "read-only":
+        return
+    prof = get_target(target)
+    if not prof.service:
+        return
+    mode = resolve_policy(prof, policy).mode
+    if mode not in ("bypass", "unconstrained") or not sys.stdin.isatty():
+        return
+    typer.confirm(
+        f"[{mode}] {target} ({prof.service.base_url}): guard and redaction off, "
+        "state-changing tests enabled. Proceed?",
+        abort=True,
+    )
 
 
 def _progress(ev: dict) -> None:
@@ -73,11 +94,14 @@ def scan(
     tests: Optional[List[str]] = typer.Option(None, "--test", help="dynamic tests to run (repeatable); default all"),
     level: Optional[str] = typer.Option(None, help="passive | active | full (default: full in the lab, active elsewhere)"),
     allow_state_change: bool = typer.Option(False, "--allow-state-change", help="allow restart / key-rotation tests on non-lab targets (staging only)"),
+    operation_mode: Optional[str] = typer.Option(None, "--operation-mode", help="read-only | safe-active | unconstrained-authorized"),
+    policy: Optional[str] = typer.Option(None, "--policy", help="auto | constrained | unconstrained | bypass"),
     plan: bool = typer.Option(False, "--plan", help="show what would run and how many requests it would send; send nothing"),
     no_dynamic: bool = typer.Option(False, help="skip dynamic tests"),
     no_static: bool = typer.Option(False, help="skip static analysis"),
     hunt: bool = typer.Option(False, help="also run threat hunting on the target telemetry"),
     recon: bool = typer.Option(False, "--recon", help="run bounded read-only surface discovery before dynamic tests"),
+    task: Optional[str] = typer.Option(None, "--task", help="agent instruction, including a recorded HAR path or a focused hypothesis"),
     recon_max_pages: int = typer.Option(40, help="recon: maximum pages to fetch"),
     nonce_samples: int = typer.Option(1500, help="sequential encryptions for nonce tests"),
     require_vuln_intel: bool = typer.Option(False, help="gate: CVE applicability must be established"),
@@ -88,11 +112,17 @@ def scan(
     """Run the 10-step pre-production workflow against one target."""
     if level and level not in ("passive", "active", "full"):
         raise typer.BadParameter("level must be passive, active or full")
-    opts = {"tests": tests or None, "no_dynamic": no_dynamic, "no_static": no_static, "hunt": hunt, "recon": recon, "recon_max_pages": recon_max_pages,
-            "nonce_samples": nonce_samples, "require_vuln_intel": require_vuln_intel, "level": level, "allow_state_change": allow_state_change}
+    if operation_mode and operation_mode not in ("read-only", "safe-active", "unconstrained-authorized"):
+        raise typer.BadParameter("operation-mode must be read-only, safe-active or unconstrained-authorized")
+    if policy and policy not in ("auto", "constrained", "unconstrained", "bypass"):
+        raise typer.BadParameter("policy must be auto, constrained, unconstrained or bypass")
+    opts = {"tests": tests or None, "no_dynamic": no_dynamic, "no_static": no_static, "hunt": hunt, "recon": recon, "task": task, "recon_max_pages": recon_max_pages,
+            "nonce_samples": nonce_samples, "require_vuln_intel": require_vuln_intel, "level": level, "allow_state_change": allow_state_change,
+            "operation_mode": operation_mode, "policy": policy}
     if plan:
         print_plan(target, opts)
         raise typer.Exit(0)
+    confirm_unrestricted(target, policy, opts)
     if mode == "pipeline":
         from t3agent.agent.pipeline import run_pipeline
 
@@ -103,7 +133,7 @@ def scan(
 
         if mode not in ("agent", "llm-only"):
             raise typer.BadParameter("mode must be pipeline, agent or llm-only")
-        opts["llm"] = {k: v for k, v in {"connection": connection, "model": model, "effort": effort}.items() if v}
+        opts["llm"] = {k: v for k, v in {"connection": connection, "model": model, "effort": effort, "task": task}.items() if v}
         require_credentials(connection)
         ctx = run_agent(target, mode=mode, options=opts, progress=_progress, stream=Printer())
         console.print()

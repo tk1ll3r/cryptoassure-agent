@@ -7,7 +7,9 @@ but the original path is kept on the endpoint so a test can still reconstruct a 
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
+import ipaddress
 import re
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -95,6 +97,13 @@ class ObjectNode(BaseModel):
     id: str
     object_type: str = "object"
     owner_identity_id: str | None = None
+    owner_observed: bool = False
+    tenant_id: str | None = None
+    parent_id: str | None = None
+    lifecycle: Literal["active", "deleted", "unknown"] = "unknown"
+    ownership_confidence: Literal["observed", "inferred", "unknown"] = "unknown"
+    created_by_evidence: list[str] = Field(default_factory=list)
+    cleanup_endpoint: str | None = None
     endpoint_paths: list[str] = Field(default_factory=list)
     source: str = "workflow"
     evidence_ids: list[str] = Field(default_factory=list)
@@ -125,10 +134,11 @@ class Workflow(BaseModel):
 
 class CoverageCell(BaseModel):
     endpoint: str
+    pack: str = "general"
     identity_id: str | None = None
     object_id: str | None = None
     state: str | None = None
-    status: Literal["tested", "blocked", "skipped"] = "skipped"
+    status: Literal["untested", "tested", "blocked", "skipped"] = "untested"
     reason: str = ""
     evidence_ids: list[str] = Field(default_factory=list)
 
@@ -144,6 +154,7 @@ class SurfaceModel(BaseModel):
     coverage: list[CoverageCell] = Field(default_factory=list)
     tech: dict[str, Any] = Field(default_factory=dict)
     documents: list[dict[str, Any]] = Field(default_factory=list)
+    js_intel: dict[str, Any] = Field(default_factory=dict)
     stats: dict[str, Any] = Field(default_factory=dict)
 
     def add(self, endpoint: Endpoint) -> None:
@@ -164,10 +175,10 @@ class SurfaceModel(BaseModel):
         self.workflows.append(workflow)
 
     def add_coverage(self, cell: CoverageCell) -> None:
-        """Replace the latest observation for the same endpoint × identity × object × state."""
-        key = (cell.endpoint, cell.identity_id, cell.object_id, cell.state)
+        """Replace the latest observation for the same endpoint × identity × pack × object × state."""
+        key = (cell.endpoint, cell.identity_id, cell.pack, cell.object_id, cell.state)
         for i, current in enumerate(self.coverage):
-            if (current.endpoint, current.identity_id, current.object_id, current.state) == key:
+            if (current.endpoint, current.identity_id, current.pack, current.object_id, current.state) == key:
                 self.coverage[i] = cell
                 return
         self.coverage.append(cell)
@@ -215,25 +226,105 @@ def normalise_path(path: str) -> str:
     return normalised
 
 
+def match_endpoint_path(path: str, candidates: list[str]) -> str | None:
+    """Map a concrete request path to the observed endpoint template it addresses.
+
+    ``normalise_path`` only replaces UUID/hex/numeric identifiers, so opaque IDs such as
+    ``key-SJvdb...`` stay literal.  A validator that compares a concrete URL against a
+    templated hypothesis endpoint must therefore match segments structurally, preferring an
+    exact path and then the template with the fewest placeholders.
+    """
+    wanted = normalise_path(path)
+    segments = [s for s in wanted.split("/") if s]
+    best: tuple[int, str] | None = None
+    for candidate in candidates:
+        if candidate == wanted:
+            return candidate
+        template = [s for s in candidate.split("/") if s]
+        if len(template) != len(segments):
+            continue
+        if not all(t.startswith("{") and t.endswith("}") or t == s for t, s in zip(template, segments)):
+            continue
+        placeholders = sum(1 for t in template if t.startswith("{") and t.endswith("}"))
+        if best is None or placeholders < best[0]:
+            best = (placeholders, candidate)
+    return best[1] if best else None
+
+
 def same_origin(url: str, base_url: str) -> bool:
     a, b = urlsplit(url), urlsplit(base_url)
-    return (a.scheme or "https") in ("http", "https") and a.hostname and a.hostname.lower() == (b.hostname or "").lower()
+    if a.scheme not in ("http", "https") or b.scheme not in ("http", "https"):
+        return False
+    a_port = a.port or (443 if a.scheme == "https" else 80)
+    b_port = b.port or (443 if b.scheme == "https" else 80)
+    return a.scheme == b.scheme and bool(a.hostname) and a.hostname.lower() == (b.hostname or "").lower() and a_port == b_port
 
 
-def resolve_url(base_url: str, href: str) -> str | None:
-    """Resolve an href against the base URL, keeping only http(s) URLs on the same host."""
+_METADATA_HOSTS = {"169.254.169.254", "metadata.google.internal", "metadata.azure.com", "100.100.100.200", "fd00:ec2::254"}
+
+
+def _metadata_host(host: str) -> bool:
+    h = (host or "").strip("[]").lower()
+    if not h or h in _METADATA_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(h).is_link_local
+    except ValueError:
+        return False
+
+
+def url_in_scope(url: str, base_url: str, *, scope_hosts: list[str] | None = None,
+                 scope_paths: list[str] | None = None) -> bool:
+    """True when a request URL is same-origin or explicitly listed in the engagement scope.
+
+    ``scope_hosts`` is an allowlist, never a wildcard for arbitrary Internet hosts. Paths are
+    checked against ``scope_paths`` when the profile declares them. The policy guard remains the
+    final authority; this helper keeps tool-level checks consistent with it.
+    """
+    a, b = urlsplit(url), urlsplit(base_url)
+    if a.scheme not in ("http", "https") or not a.hostname:
+        return False
+    host = a.hostname.lower()
+    if _metadata_host(host):
+        return False
+    same = same_origin(url, base_url)
+    if not same:
+        patterns = [str(p).lower() for p in (scope_hosts or []) if str(p).strip()]
+        if not any(fnmatch.fnmatch(host, p) or fnmatch.fnmatch(f"{host}:{a.port or ''}", p) for p in patterns):
+            return False
+    if scope_paths:
+        path = a.path or "/"
+        if not any(fnmatch.fnmatch(path, str(p)) for p in scope_paths):
+            return False
+    return True
+
+
+def resolve_relative_url(base_url: str, href: str, scope_hosts: list[str] | None = None) -> str | None:
+    """Resolve an href exactly against the given document/asset URL.
+
+    Unlike :func:`resolve_url`, this does not append a trailing slash to the base, so
+    ``./chunk.js`` imported by ``/assets/app.js`` resolves to ``/assets/chunk.js``.
+    """
     if not href:
         return None
     href = href.strip()
     if href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
         return None
-    url = urljoin(base_url.rstrip("/") + "/", href)
+    url = urljoin(base_url, href)
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return None
     if not same_origin(url, base_url):
-        return None
+        host = parts.hostname.lower()
+        patterns = [str(p).lower() for p in (scope_hosts or []) if str(p).strip()]
+        if not any(fnmatch.fnmatch(host, p) or fnmatch.fnmatch(f"{host}:{parts.port or ''}", p) for p in patterns):
+            return None
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", parts.query, ""))
+
+
+def resolve_url(base_url: str, href: str, scope_hosts: list[str] | None = None) -> str | None:
+    """Resolve an href against a site base URL, keeping http(s) URLs on an in-scope host."""
+    return resolve_relative_url(base_url.rstrip("/") + "/", href, scope_hosts=scope_hosts)
 
 
 def path_and_query_params(url: str) -> tuple[str, list[Param]]:
@@ -290,7 +381,10 @@ def safe_headers(headers: Any) -> dict[str, str]:
     out: dict[str, str] = {}
     for k, v in dict(headers).items():
         if k.lower() in keep:
-            out[k.lower()] = str(v)[:500]
+            value = str(v)
+            if k.lower() == "location":
+                value = urlsplit(value).path or "/"  # omit redirect query values and URL credentials
+            out[k.lower()] = value[:500]
     return out
 
 
@@ -344,8 +438,14 @@ class _HtmlParser:
             def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
                 a = {k.lower(): (v or "") for k, v in attrs}
                 tag = tag.lower()
-                if tag in ("a", "area", "link") and a.get("href"):
+                if tag in ("a", "area") and a.get("href"):
                     self.links.append(a["href"])
+                if tag == "link" and a.get("href"):
+                    rel = set(a.get("rel", "").lower().split())
+                    if "modulepreload" in rel or ("preload" in rel and a.get("as", "").lower() == "script"):
+                        self.scripts.append(a["href"])
+                    else:
+                        self.links.append(a["href"])
                 if tag == "script" and a.get("src"):
                     self.scripts.append(a["src"])
                 if tag == "form":

@@ -76,7 +76,9 @@ def check_transcript_secret_leaks(run_dir: Path) -> int:
 
 
 def score_run(ctx: Any, expected_weaknesses: set[str], elapsed_s: float) -> dict[str, Any]:
-    found_ws = {f.weakness for f in ctx.findings if f.status == "open" and f.weakness != "other"}
+    confirmed = [f for f in ctx.findings if f.status == "open" and f.verification == "confirmed"]
+    candidates = [f for f in ctx.findings if f.status == "open" and f.verification == "candidate"]
+    found_ws = {f.weakness for f in confirmed if f.weakness != "other"}
     tp = len(found_ws & expected_weaknesses) if expected_weaknesses else 0
     fp = len(found_ws - expected_weaknesses) if expected_weaknesses else 0
     fn = len(expected_weaknesses - found_ws) if expected_weaknesses else 0
@@ -91,6 +93,14 @@ def score_run(ctx: Any, expected_weaknesses: set[str], elapsed_s: float) -> dict
     cov = ctx.artifacts.get("coverage", {}).get("requirements", {})
     cov_checked = sum(1 for v in cov.values() if v.get("status") in ("PASS", "FAIL"))
     cov_rate = round(cov_checked / len(cov), 3) if cov else 0.0
+    cells = (ctx.artifacts.get("hypotheses") or {}).get("coverage") or []
+    cell_matrix = {
+        "cells": len(cells),
+        "tested": sum(1 for c in cells if c.get("status") == "tested"),
+        "packs": sorted({str(c.get("pack")) for c in cells if c.get("pack")}),
+        "identities": sorted({str(c.get("identity_id")) for c in cells if c.get("identity_id")}),
+        "objects": sorted({str(c.get("object_id")) for c in cells if c.get("object_id")}),
+    }
 
     usage = ctx.manifest.usage or {}
     hm = (ctx.artifacts.get("agent") or {}).get("harness_metrics") or {}
@@ -109,6 +119,8 @@ def score_run(ctx: Any, expected_weaknesses: set[str], elapsed_s: float) -> dict
         "model": usage.get("model") or "deterministic",
         "verdict": ctx.manifest.gate.verdict if ctx.manifest.gate else "ERROR",
         "findings": n_f,
+        "confirmed_findings": len(confirmed),
+        "candidate_findings": len(candidates),
         "requests": request_metrics["requests"],
         "requests_by_status": request_metrics["by_status"],
         "expected": len(expected_weaknesses),
@@ -117,6 +129,7 @@ def score_run(ctx: Any, expected_weaknesses: set[str], elapsed_s: float) -> dict
         "f1": f1,
         "grounding_rate": grounding_rate,
         "coverage_rate": cov_rate,
+        "coverage_matrix": cell_matrix,
         "turns": usage.get("turns", 0),
         "cache_hit_ratio": usage.get("cache_hit_ratio", 0.0),
         "pruned_chars": hm.get("pruned_chars", 0),
@@ -140,10 +153,14 @@ def run_benchmark(
     from t3agent.agent.loop import run_agent
     from t3agent.agent.pipeline import run_pipeline
     from t3agent.targets.client import reset_state
+    from t3agent.targets.profile import get_target
 
     rows: list[dict[str, Any]] = []
     for tid in targets:
         expected = load_ground_truth(tid)
+        # The benchmark targets are disposable owned fixtures; request state-changing probes
+        # explicitly here instead of silently overriding the user's run option in run_agent.
+        allow_state_change = get_target(tid).is_lab
         if include_pipeline:
             reset_state(tid)
             t0 = time.time()
@@ -160,6 +177,7 @@ def run_benchmark(
                     "no_report": True,
                     "policy": policy,
                     "coverage_advisory": True,
+                    "allow_state_change": allow_state_change,
                     "llm": {"connection": conn, "max_turns": max_turns},
                 },
             )

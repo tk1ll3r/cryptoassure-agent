@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import secrets
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Cookie, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -64,7 +65,9 @@ def _token(subject: str, role: str, *, cnf: dict | None = None) -> str:
     return jwt.encode(claims, JWT_SECRET, algorithm="HS256")
 
 
-def _principal(authorization: str | None) -> dict:
+def _principal(authorization: str | None, session: str | None = None) -> dict:
+    if not authorization and session:
+        authorization = f"Bearer {session}"
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "bearer token required")
     try:
@@ -125,6 +128,13 @@ def _can_access(key: dict, principal: dict) -> bool:
 
 @app.middleware("http")
 async def fixture_cors(request: Request, call_next):
+    host = (request.url.hostname or "").lower()
+    try:
+        local_client = bool(request.client and ipaddress.ip_address(request.client.host).is_loopback)
+    except ValueError:
+        local_client = False
+    if host not in {"localhost", "127.0.0.1", "::1"} or not local_client:
+        return JSONResponse({"detail": "loopback-only fixture"}, status_code=403)
     origin = request.headers.get("origin")
     if request.method == "OPTIONS":
         response = JSONResponse({}, status_code=204)
@@ -149,31 +159,41 @@ async def health():
 
 
 @app.post("/api/login")
-async def login(request: Request):
+async def login(request: Request, response: Response):
     body = await request.json()
     user = str(body.get("username") or "")
     password, role = USERS.get(user, ("", ""))
     if not password or body.get("password") != password:
         raise HTTPException(401, "invalid credentials")
-    return {"access_token": _token(user, role), "token_type": "Bearer", "expires_in": 600}
+    token = _token(user, role)
+    response.set_cookie("session", token, httponly=True, secure=True, samesite="none", max_age=600)
+    return {"access_token": token, "token_type": "Bearer", "expires_in": 600}
 
 
 @app.get("/api/me")
-async def me(authorization: str | None = Header(default=None)):
-    return _principal(authorization)
+async def me(authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    return _principal(authorization, session)
+
+
+@app.get("/api/admin/whoami")
+async def admin_whoami(authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    principal = _principal(authorization, session)
+    if principal.get("role") != "admin":
+        raise HTTPException(403, "admin role required")
+    return {"subject": principal["sub"], "role": principal["role"]}
 
 
 @app.post("/api/keys")
-async def create_key(authorization: str | None = Header(default=None)):
-    principal = _principal(authorization)
+async def create_key(authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    principal = _principal(authorization, session)
     key_id = "key-" + secrets.token_urlsafe(12)
     KEYS[key_id] = {"id": key_id, "owner": principal["sub"], "key": secrets.token_bytes(32), "version": 1}
     return {"id": key_id, "owner": principal["sub"], "version": 1}
 
 
 @app.get("/api/keys/{key_id}")
-async def get_key(key_id: str, authorization: str | None = Header(default=None)):
-    principal = _principal(authorization)
+async def get_key(key_id: str, authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    principal = _principal(authorization, session)
     key = KEYS.get(key_id)
     if not key:
         raise HTTPException(404, "key not found")
@@ -183,38 +203,42 @@ async def get_key(key_id: str, authorization: str | None = Header(default=None))
 
 
 @app.post("/api/crypto/encrypt")
-async def encrypt(request: Request, authorization: str | None = Header(default=None)):
+async def encrypt(request: Request, authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
     global NONCE_COUNTER
-    principal = _principal(authorization)
+    principal = _principal(authorization, session)
     body = await request.json()
     key_id = str(body.get("key_id") or "key-alice-1")
     key = KEYS.get(key_id)
     if not key or not _can_access(key, principal):
         raise HTTPException(404, "key not found")
     plaintext = _b64d(str(body.get("plaintext_b64") or ""))
+    aad_raw = body.get("aad_b64")
+    aad = _b64d(str(aad_raw)) if aad_raw else key_id.encode()
     if FLAWED:
         # A fixed nonce makes repeated encryption under this key deterministic and leaks GCM's
         # XOR relation; local fixture only.
         nonce = b"\x00" * 12
     else:
         nonce = secrets.token_bytes(12)
-    encrypted = AESGCM(key["key"]).encrypt(nonce, plaintext, key_id.encode())
+    encrypted = AESGCM(key["key"]).encrypt(nonce, plaintext, aad)
     return {"key_id": key_id, "nonce": _b64e(nonce), "ciphertext": _b64e(encrypted)}
 
 
 @app.post("/api/crypto/decrypt")
-async def decrypt(request: Request, authorization: str | None = Header(default=None)):
-    principal = _principal(authorization)
+async def decrypt(request: Request, authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    principal = _principal(authorization, session)
     body = await request.json()
     key_id = str(body.get("key_id") or "key-alice-1")
     key = KEYS.get(key_id)
     if not key or not _can_access(key, principal):
         raise HTTPException(404, "key not found")
+    aad_raw = body.get("aad_b64")
+    aad = _b64d(str(aad_raw)) if aad_raw else key_id.encode()
     try:
         plaintext = AESGCM(key["key"]).decrypt(
             _b64d(str(body.get("nonce_b64") or "")),
             _b64d(str(body.get("ciphertext_b64") or "")),
-            key_id.encode(),
+            aad,
         )
     except Exception:
         raise HTTPException(400, "ciphertext authentication failed")
@@ -222,8 +246,8 @@ async def decrypt(request: Request, authorization: str | None = Header(default=N
 
 
 @app.post("/api/admin/keys/{key_id}/rotate")
-async def rotate_key(key_id: str, authorization: str | None = Header(default=None)):
-    principal = _principal(authorization)
+async def rotate_key(key_id: str, authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    principal = _principal(authorization, session)
     key = KEYS.get(key_id)
     if not key:
         raise HTTPException(404, "key not found")
@@ -249,8 +273,8 @@ async def oauth_token(request: Request):
 
 
 @app.get("/api/dpop/resource")
-async def dpop_resource(request: Request, authorization: str | None = Header(default=None)):
-    principal = _principal(authorization)
+async def dpop_resource(request: Request, authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    principal = _principal(authorization, session)
     token = authorization.split(None, 1)[1]
     proof, thumb = _verify_dpop(request.headers.get("dpop"), request, token)
     if (principal.get("cnf") or {}).get("jkt") != thumb:
@@ -259,8 +283,8 @@ async def dpop_resource(request: Request, authorization: str | None = Header(def
 
 
 @app.post("/api/quota/consume")
-async def consume_quota(authorization: str | None = Header(default=None)):
-    principal = _principal(authorization)
+async def consume_quota(authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
+    principal = _principal(authorization, session)
     user = str(principal["sub"])
     if FLAWED:
         current = QUOTA.get(user, 0)
@@ -278,9 +302,9 @@ async def consume_quota(authorization: str | None = Header(default=None)):
 
 
 @app.post("/api/fixture/reset")
-async def reset_fixture(authorization: str | None = Header(default=None)):
+async def reset_fixture(authorization: str | None = Header(default=None), session: str | None = Cookie(default=None)):
     global NONCE_COUNTER
-    principal = _principal(authorization)
+    principal = _principal(authorization, session)
     if principal.get("role") != "admin":
         raise HTTPException(403, "admin role required")
     KEYS.clear()

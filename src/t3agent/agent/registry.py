@@ -56,8 +56,20 @@ class ToolOutcome:
         return text
 
 
+def _timeout_for(t: "Tool") -> float:
+    """configs/agent.yaml `tools.timeouts.<name>` overrides a tool's default timeout (large repos need longer scans)."""
+    try:
+        from t3agent.core.config import get_settings
+
+        v = ((get_settings().raw.get("tools") or {}).get("timeouts") or {}).get(t.name)
+        return float(v) if v else t.timeout_s
+    except Exception:
+        return t.timeout_s
+
+
 TOOLS: dict[str, Tool] = {}
-_SENSITIVE_FIELD = re.compile(r"(?:authorization|cookie|token|secret|password|passwd|api[-_]?key|private[-_]?key|dpop|signature)", re.I)
+_SENSITIVE_FIELD = re.compile(r"(?:authorization|cookie|token|secret|password|passwd|api[-_]?key|private[-_]?key|dpop|signature|nonce|jti|plaintext|ciphertext|key[-_]?material)", re.I)
+_SAFE_QUERY_FIELD = re.compile(r"^(?:id|uuid|key_id|keyid|object_id|user_id|userid|page|limit|offset)$", re.I)
 
 
 def _fingerprint_secret(value: Any) -> str:
@@ -68,23 +80,23 @@ def _fingerprint_secret(value: Any) -> str:
 def _safe_url(value: str) -> str:
     try:
         parts = urlsplit(value)
-        query = [(k, "<REDACTED>" if _SENSITIVE_FIELD.search(k) else v)
+        query = [(k, v if _SAFE_QUERY_FIELD.fullmatch(k) and not _SENSITIVE_FIELD.search(k) else "<REDACTED>")
                  for k, v in parse_qsl(parts.query, keep_blank_values=True)]
         return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
     except Exception:
         return value
 
 
-def _safe_evidence_args(value: Any, key: str = "") -> Any:
+def safe_tool_args(value: Any, key: str = "") -> Any:
     """Redact credential-bearing request arguments before they enter the evidence ledger."""
     if _SENSITIVE_FIELD.search(key):
         return _fingerprint_secret(value)
     if isinstance(value, dict):
-        return {str(k): _safe_evidence_args(v, str(k)) for k, v in value.items()}
+        return {str(k): safe_tool_args(v, str(k)) for k, v in value.items()}
     if isinstance(value, list):
-        return [_safe_evidence_args(v, key) for v in value]
+        return [safe_tool_args(v, key) for v in value]
     if isinstance(value, tuple):
-        return [_safe_evidence_args(v, key) for v in value]
+        return [safe_tool_args(v, key) for v in value]
     if isinstance(value, str) and (key.lower() in {"url", "uri"}):
         return _safe_url(value)
     if isinstance(value, str) and key.lower() in {"body", "data"}:
@@ -92,7 +104,7 @@ def _safe_evidence_args(value: Any, key: str = "") -> Any:
             parsed = json.loads(value)
         except (ValueError, TypeError):
             return value
-        return json.dumps(_safe_evidence_args(parsed), ensure_ascii=False, separators=(",", ":"))
+        return json.dumps(safe_tool_args(parsed), ensure_ascii=False, separators=(",", ":"))
     return value
 
 
@@ -169,7 +181,7 @@ class ToolRegistry:
         ctx.emit("tool", f"{caller} -> {name}", tool=name, caller=caller)
         t0 = time.time()
         try:
-            result = _call_with_timeout(t.handler, t.timeout_s, ctx, args)
+            result = _call_with_timeout(t.handler, _timeout_for(t), ctx, args)
             ok, err = True, None
         except TypeError as e:
             result, ok, err = {"error": f"bad arguments: {e}"}, False, f"bad arguments: {e}"
@@ -189,7 +201,7 @@ class ToolRegistry:
             kind="tool_call",
             tool=name,
             tool_version=t.version,
-            args={**ctx.policy.redactor.redact(f"{name}:args", _safe_evidence_args(args)), "_caller": caller},
+            args={**ctx.policy.redactor.redact(f"{name}:args", safe_tool_args(args)), "_caller": caller},
             result=result,
             summary=summary or (err or ""),
             target_id=call.target_id,
